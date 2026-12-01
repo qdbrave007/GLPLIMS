@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PreClin LIMS 系统操作手册 (SOP)</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --surface: #ffffff;
+      --surface-alt: #f0f5fa;
+      --border: #dce5f0;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --primary: #0f4c81;
+      --primary-light: #e0f2fe;
+      --cyan: #0891b2;
+      --green: #15803d;
+      --green-bg: #dcfce7;
+      --amber: #b45309;
+      --amber-bg: #fef3c7;
+      --red: #b91c1c;
+      --red-bg: #fee2e2;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 290px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: #0b1f3a;
+      color: #e2e8f0;
+      padding: 24px 18px;
+      border-right: 1px solid #1e3a5f;
+    }
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+      margin-bottom: 18px;
+    }
+    .brand-badge {
+      display: inline-block;
+      width: fit-content;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(34, 211, 238, 0.16);
+      color: #67e8f9;
+      font-weight: 700;
+    }
+    .brand h1 {
+      margin: 4px 0 0;
+      font-size: 19px;
+      color: #ffffff;
+      line-height: 1.3;
+    }
+    .brand p {
+      margin: 0;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .nav-group-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #94a3b8;
+      margin: 14px 8px 8px;
+      font-weight: 700;
+    }
+    .nav-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .nav-list a {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: #cbd5e1;
+      font-size: 13.5px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .nav-list a:hover {
+      background: rgba(255, 255, 255, 0.09);
+      color: #ffffff;
+    }
+    .nav-num {
+      font-family: var(--mono);
+      font-size: 11px;
+      background: rgba(148, 163, 184, 0.18);
+      color: #7dd3fc;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-weight: 700;
+    }
+    .main {
+      padding: 28px 36px 72px;
+      max-width: 1060px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .hero {
+      background: linear-gradient(135deg, #0b1f3a 0%, #0f4c81 60%, #0891b2 100%);
+      color: #ffffff;
+      border-radius: 20px;
+      padding: 28px 30px;
+      box-shadow: 0 12px 30px rgba(15, 76, 129, 0.16);
+      margin-bottom: 22px;
+    }
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .hero h2 {
+      margin: 8px 0 6px;
+      font-size: 26px;
+      line-height: 1.25;
+    }
+    .hero p {
+      margin: 0;
+      color: #dbeafe;
+      font-size: 14.5px;
+      max-width: 720px;
+    }
+    .hero-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 16px;
+    }
+    .btn {
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.24); }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 16px;
+    }
+    .search-input {
+      flex: 1 1 260px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      font-size: 14px;
+      background: var(--surface-alt);
+      color: var(--text);
+      outline: none;
+    }
+    .search-input:focus {
+      border-color: var(--primary);
+      background: #ffffff;
+    }
+    .filter-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .pill-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+    .section-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 24px;
+      margin-bottom: 18px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .section-card.hidden { display: none; }
+    .sec-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .sec-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .sec-num {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 8px;
+      background: var(--primary-light);
+      color: var(--primary);
+    }
+    .sec-cat {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      color: var(--cyan);
+      border: 1px solid var(--border);
+    }
+    .sec-title {
+      margin: 0;
+      font-size: 19px;
+      color: var(--text);
+    }
+    .sec-summary {
+      margin: 0 0 14px;
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+    .steps {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .steps li {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      background: var(--surface-alt);
+      border-radius: 12px;
+      padding: 11px 14px;
+      font-size: 14px;
+    }
+    .step-badge {
+      flex-shrink: 0;
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #ffffff;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 1px;
+    }
+    .tip-box {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--green-bg);
+      color: var(--green);
+      font-size: 13.5px;
+      border-left: 4px solid var(--green);
+    }
+    .warn-box {
+      margin-top: 10px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--amber-bg);
+      color: var(--amber);
+      font-size: 13.5px;
+      border-left: 4px solid var(--amber);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 13.5px;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 9px 11px;
+      text-align: left;
+    }
+    th {
+      background: var(--surface-alt);
+      font-weight: 700;
+      color: var(--primary);
+    }
+    td.mono { font-family: var(--mono); }
+    .tag-ok { color: var(--green); font-weight: 700; }
+    .tag-warn { color: var(--amber); font-weight: 700; }
+    .tag-alert { color: var(--red); font-weight: 700; }
+    .empty-msg {
+      display: none;
+      text-align: center;
+      padding: 36px 20px;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 16px;
+      color: var(--text-muted);
+    }
+    .empty-msg.visible { display: block; }
+    footer {
+      margin-top: 28px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      text-align: center;
+    }
+    @media (max-width: 920px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; }
+      .main { padding: 18px 16px 48px; }
+    }
+    @media print {
+      .sidebar, .toolbar, .hero-actions { display: none !important; }
+      .layout { grid-template-columns: 1fr; }
+      .section-card { break-inside: avoid; box-shadow: none; }
+      body { background: #ffffff; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-badge">PRECLIN LIMS · GLP SOP</span>
+        <h1>系统操作手册</h1>
+        <p>药物非临床安全性评价与在体实验移动工作站</p>
+      </div>
+      <div class="nav-group-title">功能模块目录</div>
+      <ul class="nav-list">
+        <li><a href="#sec-auth"><span class="nav-num">01</span> 登录模式与外观设置</a></li>
+        <li><a href="#sec-workbench"><span class="nav-num">02</span> 总览工作台与示范专题</a></li>
+        <li><a href="#sec-vivarium"><span class="nav-num">03</span> 3D 虚拟动物房与笼旁作业</a></li>
+        <li><a href="#sec-studies"><span class="nav-num">04</span> 实验专题与受试动物登记</a></li>
+        <li><a href="#sec-grouping"><span class="nav-num">05</span> 动物档案与分组队列管理</a></li>
+        <li><a href="#sec-inlife"><span class="nav-num">06</span> 在体实验数据采集</a></li>
+        <li><a href="#sec-clinpath"><span class="nav-num">07</span> 临床病理录入、趋势图与导出</a></li>
+        <li><a href="#sec-analytics"><span class="nav-num">08</span> 专题汇总图表分析与供试品药房</a></li>
+        <li><a href="#sec-glp"><span class="nav-num">09</span> 21 CFR Part 11 电子签名与审计追踪</a></li>
+        <li><a href="#sec-reference"><span class="nav-num">REF</span> 指标参考区间与健康映射表</a></li>
+      </ul>
+    </aside>
+
+    <main class="main">
+      <section class="hero">
+        <div class="hero-top">
+          <div>
+            <span class="brand-badge">GLP COMPLIANCE WORKSTATION · V1.0</span>
+            <h2>PreClin LIMS 全流程标准操作手册</h2>
+            <p>
+              涵盖账号登录、3D 虚拟动物房、受试动物登记与 Firestore 实时同步、实验分组与分层平衡、在体采集、临床病理检验与血液学动态趋势分析、CSV/PDF 报告导出、电子签名与完整 GLP 审计追踪。
+            </p>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <button class="btn" onclick="window.print()">打印 / 另存为 PDF</button>
+          <button class="btn" onclick="resetFilters()">显示全部章节</button>
+        </div>
+      </section>
+
+      <div class="toolbar">
+        <input
+          id="manualSearch"
+          class="search-input"
+          type="search"
+          placeholder="搜索功能关键词（例如：WBC、电子签名、3D 笼位、导出 CSV、分层平衡、健康状态）..."
+          oninput="applyFilter()"
+        />
+        <div class="filter-pills">
+          <button class="pill-btn active" data-cat="ALL" onclick="selectCat(this, 'ALL')">全部模块</button>
+          <button class="pill-btn" data-cat="START" onclick="selectCat(this, 'START')">快速入门</button>
+          <button class="pill-btn" data-cat="ANIMAL" onclick="selectCat(this, 'ANIMAL')">动物与 3D</button>
+          <button class="pill-btn" data-cat="DATA" onclick="selectCat(this, 'DATA')">采集与临检</button>
+          <button class="pill-btn" data-cat="CHART" onclick="selectCat(this, 'CHART')">图表与导出</button>
+          <button class="pill-btn" data-cat="GLP" onclick="selectCat(this, 'GLP')">GLP 合规</button>
+        </div>
+      </div>
+
+      <article id="sec-auth" class="section-card" data-cat="START">
+        <div class="sec-header">
+          <div class="sec-title-wrap">
+            <span class="sec-num">01</span>
+            <span class="sec-cat">快速入门</span>
+            <h3 class="sec-title">登录模式、账号隔离与主题语言设置</h3>
+          </div>
+        </div>
+        <p class="sec-summary">系统提供「Demo 本地体验模式」和「Google 云端同步模式」两种工作环境，并支持实时深浅色主题及中英双语切换。</p>
+        <ul class="steps">
+          <li><span class="step-badge">1</span><div><strong>Demo 快速体验登录：</strong>在登录页输入默认账号 <code>demo</code>、密码 <code>demo</code>，点击「Demo 登录进入工作台」，即可在本机沙盒内体验预置的 28 天 SD 大鼠 GLP 毒理示范专题与比格犬 PK 专题。</div></li>
+          <li><span class="step-badge">2</span><div><strong>Google 安全云端登录：</strong>点击「使用 Google 账号安全登录（云端同步）」，通过 Jetpack Credential Manager 完成身份验证后，所有专题、受试动物、临检指标及审计日志均写入对应用户隔离的 Cloud Firestore 集合并跨设备实时同步。</div></li>
+          <li><span class="step-badge">3</span><div><strong>主题与语言切换：</strong>进入底部「合规审计」标签页顶部的「外观主题与语言设置」卡片，可一键切换 <em>跟随系统 / 浅色 / 深色</em> 主题以及 <em>中文 / English</em> 界面，设置将持久化保留。</div></li>
+          <li><span class="step-badge">4</span><div><strong>研究员角色维护：</strong>在同一页面点击角色卡片右上角编辑按钮，可更新姓名、职务（如专题负责人 SD）及所属实验室部门。</div></li>
+        </ul>
+        <div class="tip-box">提示：处于 Demo 模式时，顶部横幅提供「切换 Google 登录」按钮，可随时退出沙盒并切换至正式云端账号。</div>
+      </article>
+
+      <article id="sec-workbench" class="section-card" data-cat="START">
+        <div class="sec-header">
+          <div class="sec-title-wrap">
+            <span class="sec-num">02</span>
+            <span class="sec-cat">快速入门</span>
+            <h3 class="sec-title">总览工作台 (Workbench) 与示范专题初始化</h3>
+          </div>
+        </div>
+        <p class="sec-summary">工作台集中展示实验室核心实时 KPI、全组体重趋势折线图与高频笼旁作业快捷入口。</p>
+        <ul class="steps">
+          <li><span class="step-badge">1</span><div><strong>一键导入 GLP 示范专题：</strong>若当前工作区尚无专题，工作台顶部会展示导入卡片；点击「导入示范 GLP 专题」可自动创建 <code>GLP-TOX-2026-001</code> 专题、4 个剂量组、9 只受试动物、多日体重曲线、11 份临检样本及供试品台账。</div></li>
+          <li><span class="step-badge">2</span><div><strong>2×2 实时 KPI 看板：</strong>分别统计「在研专题」、「受试动物在组」、「待电子签名」与「异常与警示」数量；点击任一 KPI 卡片即可直达对应的专题、动物档案、待签核队列或异常记录视图。</div></li>
+          <li><span class="step-badge">3</span><div><strong>快捷操作矩阵：</strong>支持一键直达 3D 虚拟动物房、专题汇总图表、受试动物档案、受试动物信息登记、动物分组管理、在体称重/临床观察及临床病理数据录入界面。</div></li>
+        </ul>
+      </article>
+
+      <article id="sec-vivarium" class="section-card" data-cat="ANIMAL">
+        <div class="sec-header">
+          <div class="sec-title-wrap">
+            <span class="sec-num">03</span>
+            <span class="sec-cat">动物与 3D</span>
+            <h3 class="sec-title">3D 虚拟动物房与笼旁高频作业</h3>
+          </div>
+        </div>
+        <p class="sec-summary">通过交互式 3D 笼架与笼位空间视图直观掌控实验室 RACK-A~D 与检疫区 (QUAR) 在养状态。</p>
+        <ul class="steps">
+          <li><span class="step-badge">1</span><div><strong>空间浏览与筛选：</strong>拖拽旋转 3D 视角，使用顶部筛选条切换「全部笼架」或「检疫区」，点击右上角按钮可随时重置默认相机视角。</div></li>
+          <li><span class="step-badge">2</span><div><strong>空笼位快速入组或转笼：</strong>点击任意空笼位后，在底部 Dock 面板可选择「新动物入组」或「从现有在组动物转笼移入」，支持一键开启检疫隔离标记。</div></li>
+          <li><span class="step-badge">3</span><div><strong>在养笼位 6 大笼旁操作：</strong>点击已占用笼位可查看动物编号、体重与最新监测摘要，并直接执行：<em>检疫核查与放行、饲喂饮水记录、供试品给药、体温监测、体重称量、笼位转移</em>。</div></li>
+        </ul>
+      </article>
+
+      <article id="sec-studies" class="section-card" data-cat="ANIMAL">
+        <div class="sec-header">
+          <div class="sec-title-wrap">
+            <span class="sec-num">04</span>
+            <span class="sec-cat">动物与 3D</span>
+            <h3 class="sec-title">实验专题管理与受试动物信息登记</h3>
+          </div>
+        </div>
+        <p class="sec-summary">维护毒理/药代/安评专题生命周期，并通过受试动物登记表单完成个体建档、健康评估及项目分配，实时同步至 Firestore。</p>
+        <ul class="steps">
+          <li><span class="step-badge">1</span><div><strong>创建与管理专题：</strong>在「专题」页点击新建，录入专题编号、标题、研究类型（TOX/PK/SAFETY_PHARM/REPRO）、物种品系、GLP 合规等级、计划周期与初始剂量组标签；在专题详情页可执行状态流转（方案中 → 在体实验 → 报告中 → 已锁库）。</div></li>
+          <li><span class="step-badge">2</span><div><strong>受试动物信息登记：</strong>打开「受试动物登记」界面，录入或自动生成唯一<strong>动物编号</strong>（手动修改编号后系统自动锁定，切换性别或组别不会覆盖）。</div></li>
+          <li><span class="step-badge">3</span><div><strong>来源、性别与基线体重：</strong>输入或快捷点选动物来源供应商（如维通利华 Charles River、斯贝福、集萃药康、昭衍新药），选择性别（<code>M</code> 雄性 / <code>F</code> 雌性）、出生日期（支持周龄快捷推算）与基线体重（g）。</div></li>
+          <li><span class="step-badge">4</span><div><strong>健康状态与智能流转：</strong>选择五级健康状态（健康正常 / 医学观察 / 轻度异常 / 恢复期 / 危重隔离）；选择「医学观察」或「危重隔离」时系统自动建议将入组流转状态切换为「检疫中」。</div></li>
+          <li><span class="step-badge">5</span><div><strong>分配研究项目与实时同步：</strong>选择目标研究项目与具体剂量组（G1–G4），确认笼位与 RFID 标签后点击「保存并继续」或「保存并返回」；登记结果通过 Firestore 快照监听实时同步至页面下方名录及动物总览列表，并自动生成 GLP 审计日志。</div></li>
+        </ul>
+        <div class="warn-box">注意：一旦专题被电子签名锁库（LOCKED），系统将严格禁止新增动物或修改该专题下的实验记录。</div>
+      </article>
+
+      <article id="sec-grouping" class="section-card" data-cat="ANIMAL">
+        <div class="sec-header">
+          <div class="sec-title-wrap">
+            <span class="sec-num">05</span>
+            <span class="sec-cat">动物与 3D</span>
+            <h3 class="sec-title">动物档案总览与分组队列管理</h3>
+          </div>
+        </div>
+        <p class="sec-summary">支持多条件检索全部建档动物，并在特定研究项目下灵活维护实验分组、剂量队列及分层平衡分配。</p>
+        <ul class="steps">
+          <li><span class="step-badge">1</span><div><strong>受试动物档案检索：</strong>在「动物档案总览」界面按关键词（动物编号、来源供应商、笼位、RFID）、性别、物种或专题进行过滤；点击动物卡片可查看体重变化率、来源与健康状态详情，或一键跳转「录入临检」。</div></li>
+          <li><span class="step-badge">2</span><div><strong>队列统计看板：</strong>进入「动物分组与队列管理」，顶部实时展示各剂量组当前动物数、性别构成（♂/♀）与组平均体重。</div></li>
+          <li><span class="step-badge">3</span><div><strong>单个与批量调组：</strong>点击单只动物的「分配/调组」按钮，或勾选多只动物后点击「批量调组」，填写变更原因即可完成迁移并写入审计前后快照。</div></li>
+          <li><span class="step-badge">4</span><div><strong>分层自动平衡分配：</strong>点击「分层自动平衡」，系统将依据受试动物性别（M/F）与基线体重分布，均匀分配至各实验组，确保组间基线均衡。</div></li>
+          <li><span class="step-badge">5</span><div><strong>剂量组增删改与联动同步：</strong>支持新增、编辑或移除研究项目下的剂量组（移除非空组时必须指定重分配目标组），修改组名或剂量后组内已入组动物将自动同步更新；可随时发起分组方案电子签名。</div></li>
+        </ul>
+      </article>
+
+      <article id="sec-inlife" class="section-card" data-cat="DATA">
+        <div class="sec-header">
+          <div class="sec-title-wrap">
+            <span class="sec-num">06</span>
+            <span class="sec-cat">采集与临检</span>
+            <h3 class="sec-title">在体实验数据采集 (In-Life Capture)</h3>
+          </div>
+        </div>
+        <p class="sec-summary">在底部「采集」标签页完成每日体重称量、标准化临床症状观察及给药核对。</p>
+        <ul class="steps">
+          <li><span class="step-badge">1</span><div><strong>体重与摄食采集：</strong>选择目标专题、动物与实验天数（Study Day），输入实测体重（g）与剩余饲料（g）；当体重较基线下降超过 10% 时，系统自动触发红字警示并计入工作台异常指标。</div></li>
+          <li><span class="step-badge">2</span><div><strong>标准化临床观察：</strong>切换至「临床观察」模式，依次选择观察部位分类、标准词库体征（如被毛竖毛、活动减少、呼吸异常或未见异常）与严重程度分级（正常 / 轻度 G1 / 中度 G2 / 重度 G3）。</div></li>
+          <li><span class="step-badge">3</span><div><strong>给药执行与体积自动换算：</strong>在「给药核对」模式中输入目标给药途径、制剂配制浓度（mg/mL）与供试品批号，系统依据动物最新体重及组别剂量自动计算应给药体积（mL）。</div></li>
+          <li><span class="step-badge">4</span><div><strong>采集记录签核：</strong>点击历史记录卡片上的「电子签名」即可执行合规复核并锁定记录。</div></li>
+        </ul>
+      </article>
+
+      <article id="sec-clinpath" class="section-card" data-cat="DATA">
+        <div class="sec-header">
+          <div class="sec-title-wrap">
+            <span class="sec-num">07</span>
+            <span class="sec-cat">采集与临检</span>
+            <h3 class="sec-title">临床病理检验录入、血液学动态趋势图与报告导出</h3>
+          </div>
+        </div>
+        <p class="sec-summary">覆盖血液学与血生化指标的标准化录入、个体动态折线可视化以及按动物或时间范围筛选导出专业实验报告。</p>
+        <ul class="steps">
+          <li><span class="step-badge">1</span><div><strong>强关联动物 ID 数据录入：</strong>在「临检数据录入」页面先搜索并选定受试动物（如 <code>4001M</code>），确认样本编号、基质（全血/血清）与实验天数后，填写血液学（<code>WBC</code>, <code>RBC</code>, <code>HGB</code>, <code>PLT</code>）及血生化（<code>ALT</code>, <code>AST</code>, <code>BUN</code>, <code>CREA</code>）指标。</div></li>
+          <li><span class="step-badge">2</span><div><strong>实时参考区间与异常拦截：</strong>输入框旁实时标注「正常 / 偏高 ↑ / 偏低 ↓ / 超出校验范围」，越界非法值将禁止提交；保存后自动关联 <code>studyId</code> 与 <code>animalId</code> 存入 Firestore。</div></li>
+          <li><span class="step-badge">3</span><div><strong>选定动物血液学动态趋势折线图：</strong>在「临检药房」主看板及录入界面中，均内嵌「选定动物血液学动态趋势」折线图卡片。可点选任意动物标签并在 <code>WBC</code>、<code>RBC</code>、<code>HGB</code>、<code>PLT</code> 间切换，观察随实验天数变化的曲线、绿色正常参考区间阴影、较首日增减幅度及单点详情提示。</div></li>
+          <li><span class="step-badge">4</span><div><strong>未签核修改与电子签名：</strong>对于未签核样本可点击「修改」并经过电子签名确认后更新（自动记录 Before/After 差异）；已签核样本受 GLP 锁保护不可编辑。</div></li>
+          <li><span class="step-badge">5</span><div><strong>导出 PDF / CSV 实验报告：</strong>在「临检药房」页点击「导出报告」，选择输出格式（<code>PDF</code> 或带 UTF-8 BOM 的 <code>CSV</code>）、筛选特定动物或全部动物、选定时间范围（全部 / 今日 / 近7天 / 近30天 / 自定义起止日期），实时预览匹配样本数后即可本地保存或分享导出。</div></li>
+        </ul>
+        <div class="tip-box">提示：在趋势折线图上直接点击数据节点或下方时间点标签（如 D1、D7、D14、D28），即可定位该采样日对应的样本编号、实测值及 QA 签核状态。</div>
+      </article>
+
+      <article id="sec-analytics" class="section-card" data-cat="CHART">
+        <div class="sec-header">
+          <div class="sec-title-wrap">
+            <span class="sec-num">08</span>
+            <span class="sec-cat">图表与导出</span>
+            <h3 class="sec-title">专题汇总图表分析与供试品药房管理</h3>
+          </div>
+        </div>
+        <p class="sec-summary">对比各实验组动物分布与关键病理指标组间变化趋势，并规范管理供试品/溶媒库存台账。</p>
+        <ul class="steps">
+          <li><span class="step-badge">1</span><div><strong>实验组动物分布柱状图：</strong>打开「专题汇总与病理趋势分析」，顶部柱状图直观呈现 G1–G4 等实验组的雄性（♂）/ 雌性（♀）入组分布数量及全专题样本/异常统计徽章。</div></li>
+          <li><span class="step-badge">2</span><div><strong>组间病理指标纵向折线图：</strong>切换 WBC、RBC、HGB、PLT、ALT、AST、BUN、CREA 任一指标，折线图按实验组颜色对比组均值随 Study Day 的演变轨迹，并在下方汇总表展示各组均值、样本数与异常例数。</div></li>
+          <li><span class="step-badge">3</span><div><strong>供试品与溶媒药房台账：</strong>在「临检药房 → 供试品药房」标签页，支持登记新供试品批号、纯度（%）、COA 状态（已放行 / 检疫中 / 已过期）、保存条件与效期；仅 COA 状态为「已放行」且余量充足的批次可执行合规领用与扣减。</div></li>
+        </ul>
+      </article>
+
+      <article id="sec-glp" class="section-card" data-cat="GLP">
+        <div class="sec-header">
+          <div class="sec-title-wrap">
+            <span class="sec-num">09</span>
+            <span class="sec-cat">GLP 合规</span>
+            <h3 class="sec-title">21 CFR Part 11 电子签名与完整审计追踪</h3>
+          </div>
+        </div>
+        <p class="sec-summary">所有关键变更均需通过可复用电子签名组件强校验，并自动沉淀不可篡改的操作员审计日志。</p>
+        <ul class="steps">
+          <li><span class="step-badge">1</span><div><strong>电子签名四要素强制校验：</strong>触发电子签名弹窗后，操作员必须选择签名意义（如「QA 质量保证复核」、「SD 专题负责人审批」、「临检数据变更确认」）、填写修改/核验原因、输入不少于 4 位的个人签名 PIN，并勾选 21 CFR Part 11 法律效力声明后方可确认提交。</div></li>
+          <li><span class="step-badge">2</span><div><strong>自动审计追踪日志：</strong>对专题、动物信息、分组调整、在体采集、临检修改、供试品领用及电子签名操作，系统均自动向 Firestore <code>auditLogs</code> 写入包含<strong>操作员 ID (<code>operatorId</code>)</strong>、<strong>操作时间</strong>、<strong>变更前数据 (<code>beforeData</code>)</strong> 与<strong>变更后数据 (<code>afterData</code>)</strong> 的结构化日志。</div></li>
+          <li><span class="step-badge">3</span><div><strong>多维检索与 Diff 溯源：</strong>在「合规审计」页可通过类别标签（专题/动物/在体/临检/供试品/电子签名）或关键词（如操作员 ID、动物编号、修改字段内容）实时检索审计流。</div></li>
+        </ul>
+      </article>
+
+      <article id="sec-reference" class="section-card" data-cat="GLP">
+        <div class="sec-header">
+          <div class="sec-title-wrap">
+            <span class="sec-num">REF</span>
+            <span class="sec-cat">参考附录</span>
+            <h3 class="sec-title">临床病理参考区间与健康状态流转速查表</h3>
+          </div>
+        </div>
+        <p class="sec-summary">系统内置 SD 大鼠常规临床病理参考区间、数据校验边界及动物登记健康状态自动映射规则。</p>
+        <table>
+          <thead>
+            <tr>
+              <th>指标代码</th>
+              <th>项目名称与单位</th>
+              <th>面板类别</th>
+              <th>正常参考区间</th>
+              <th>系统录入校验范围</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="mono">WBC</td><td>白细胞 (10⁹/L)</td><td>血液学</td><td class="mono tag-ok">2.5 – 15.0</td><td class="mono">0 – 500</td></tr>
+            <tr><td class="mono">RBC</td><td>红细胞 (10¹²/L)</td><td>血液学</td><td class="mono tag-ok">5.5 – 9.8</td><td class="mono">0 – 50</td></tr>
+            <tr><td class="mono">HGB</td><td>血红蛋白 (g/L)</td><td>血液学</td><td class="mono tag-ok">110 – 180</td><td class="mono">0 – 400</td></tr>
+            <tr><td class="mono">PLT</td><td>血小板 (10⁹/L)</td><td>血液学</td><td class="mono tag-ok">450 – 1400</td><td class="mono">0 – 5000</td></tr>
+            <tr><td class="mono">ALT</td><td>谷丙转氨酶 (U/L)</td><td>血生化</td><td class="mono tag-ok">10 – 75</td><td class="mono">0 – 10000</td></tr>
+            <tr><td class="mono">AST</td><td>谷草转氨酶 (U/L)</td><td>血生化</td><td class="mono tag-ok">25 – 160</td><td class="mono">0 – 10000</td></tr>
+            <tr><td class="mono">BUN</td><td>尿素氮 (mmol/L)</td><td>血生化</td><td class="mono tag-ok">2.5 – 9.5</td><td class="mono">0 – 500</td></tr>
+            <tr><td class="mono">CREA</td><td>肌酐 (μmol/L)</td><td>血生化</td><td class="mono tag-ok">15 – 85</td><td class="mono">0 – 5000</td></tr>
+          </tbody>
+        </table>
+
+        <table>
+          <thead>
+            <tr>
+              <th>健康状态编码</th>
+              <th>界面显示名称</th>
+              <th>登记时默认联动入组状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="mono">HEALTHY</td><td class="tag-ok">健康正常</td><td>ACTIVE (常规在组)</td></tr>
+            <tr><td class="mono">OBSERVATION</td><td class="tag-warn">医学观察</td><td>QUARANTINE (医学检疫中)</td></tr>
+            <tr><td class="mono">MILD_SYMPTOM</td><td class="tag-warn">轻度异常</td><td>ACTIVE (在组持续监测)</td></tr>
+            <tr><td class="mono">RECOVERING</td><td>恢复期</td><td>RECOVERY (恢复期观察)</td></tr>
+            <tr><td class="mono">CRITICAL</td><td class="tag-alert">危重隔离</td><td>QUARANTINE (隔离处置)</td></tr>
+          </tbody>
+        </table>
+      </article>
+
+      <footer>
+        PreClin LIMS · 药物非临床安全性评价移动工作站操作手册 (HTML 离线标准版)
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    let currentCategory = 'ALL';
+
+    function selectCat(btn, cat) {
+      currentCategory = cat;
+      document.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      applyFilter();
+    }
+
+    function resetFilters() {
+      document.getElementById('manualSearch').value = '';
+      const allBtn = document.querySelector('.pill-btn[data-cat="ALL"]');
+      if (allBtn) selectCat(allBtn, 'ALL');
+    }
+
+    function applyFilter() {
+      const q = (document.getElementById('manualSearch').value || '').trim().toLowerCase();
+      const cards = document.querySelectorAll('.section-card');
+      let shown = 0;
+      cards.forEach(card => {
+        const cat = card.getAttribute('data-cat');
+        const catMatch = currentCategory === 'ALL' || cat === currentCategory;
+        const textMatch = !q || card.innerText.toLowerCase().includes(q);
+        const visible = catMatch && textMatch;
+        card.classList.toggle('hidden', !visible);
+        if (visible) shown++;
+      });
+      let emptyEl = document.getElementById('emptyNotice');
+      if (!emptyEl) {
+        emptyEl = document.createElement('div');
+        emptyEl.id = 'emptyNotice';
+        emptyEl.className = 'empty-msg';
+        emptyEl.innerText = '未找到匹配该关键词的操作章节，请尝试更换搜索词或点击「显示全部章节」。';
+        document.querySelector('footer').before(emptyEl);
+      }
+      emptyEl.classList.toggle('visible', shown === 0);
+    }
+  </script>
+</body>
+</html>

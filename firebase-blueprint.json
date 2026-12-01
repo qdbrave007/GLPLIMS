@@ -1,0 +1,214 @@
+{
+  "entities": {
+    "LabProfile": {
+      "title": "LabProfile",
+      "description": "Authenticated researcher or QA officer profile in PreClin LIMS",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "roleTitle": { "type": "string" },
+        "department": { "type": "string" },
+        "eSignSalt": { "type": "string", "description": "Random salt hex for GLP E-Signature verification" },
+        "eSignPasswordHash": { "type": "string", "description": "Salted PBKDF2/SHA-256 hash of user E-Signature password" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "email", "roleTitle", "department", "createdAt", "updatedAt"]
+    },
+    "Study": {
+      "title": "Study",
+      "description": "Preclinical GLP/Non-GLP toxicology, PK, or safety pharmacology study",
+      "type": "object",
+      "properties": {
+        "studyCode": { "type": "string" },
+        "title": { "type": "string" },
+        "studyType": { "type": "string", "enum": ["TOX", "PK", "SAFETY_PHARM", "REPRO"] },
+        "species": { "type": "string" },
+        "strain": { "type": "string" },
+        "glpStatus": { "type": "string", "enum": ["GLP", "NON_GLP"] },
+        "studyDirector": { "type": "string" },
+        "status": { "type": "string", "enum": ["PROTOCOL", "IN_LIFE", "REPORTING", "LOCKED"] },
+        "startDate": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "doseGroupLabels": { "type": "array" },
+        "qaSigned": { "type": "boolean" },
+        "signedByUsername": { "type": "string" },
+        "signatureMeaning": { "type": "string" },
+        "signedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studyCode", "title", "studyType", "species", "strain", "glpStatus", "studyDirector", "status", "startDate", "durationDays", "doseGroupLabels", "qaSigned", "createdAt", "updatedAt"]
+    },
+    "AnimalSubject": {
+      "title": "AnimalSubject",
+      "description": "Enrolled preclinical animal subject assigned to a study and dose group",
+      "type": "object",
+      "properties": {
+        "studyId": { "type": "string" },
+        "studyCode": { "type": "string" },
+        "animalCode": { "type": "string" },
+        "species": { "type": "string" },
+        "strain": { "type": "string" },
+        "sex": { "type": "string", "enum": ["M", "F"] },
+        "birthDate": { "type": "string" },
+        "groupCode": { "type": "string" },
+        "groupLabel": { "type": "string" },
+        "doseLevelMgKg": { "type": "number" },
+        "cageId": { "type": "string" },
+        "rfidTag": { "type": "string" },
+        "baselineWeightG": { "type": "number" },
+        "latestWeightG": { "type": "number" },
+        "status": { "type": "string", "enum": ["QUARANTINE", "ACTIVE", "RECOVERY", "MORIBUND", "SACRIFICED", "FOUND_DEAD"] },
+        "source": { "type": "string" },
+        "healthStatus": { "type": "string", "enum": ["HEALTHY", "OBSERVATION", "MILD_SYMPTOM", "RECOVERING", "CRITICAL"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studyId", "studyCode", "animalCode", "species", "strain", "sex", "birthDate", "groupCode", "groupLabel", "doseLevelMgKg", "cageId", "rfidTag", "baselineWeightG", "latestWeightG", "status", "source", "healthStatus", "createdAt", "updatedAt"]
+    },
+    "InLifeRecord": {
+      "title": "InLifeRecord",
+      "description": "Cage-side in-life data capture record (body weight, clinical observation, or dosing)",
+      "type": "object",
+      "properties": {
+        "studyId": { "type": "string" },
+        "studyCode": { "type": "string" },
+        "animalId": { "type": "string" },
+        "animalCode": { "type": "string" },
+        "groupCode": { "type": "string" },
+        "recordType": { "type": "string", "enum": ["BODY_WEIGHT", "CLINICAL_OBS", "DOSING", "FEEDING", "TEMPERATURE", "QUARANTINE"] },
+        "studyDay": { "type": "integer" },
+        "bodyWeightG": { "type": "number" },
+        "bodyTempC": { "type": "number" },
+        "foodGivenG": { "type": "number" },
+        "foodRemainingG": { "type": "number" },
+        "obsCategory": { "type": "string" },
+        "obsFinding": { "type": "string" },
+        "obsSeverity": { "type": "string", "enum": ["NONE", "MILD", "MODERATE", "SEVERE"] },
+        "doseTargetMgKg": { "type": "number" },
+        "doseVolumeMl": { "type": "number" },
+        "doseRoute": { "type": "string" },
+        "testArticleLot": { "type": "string" },
+        "notes": { "type": "string" },
+        "operatorName": { "type": "string" },
+        "qaSigned": { "type": "boolean" },
+        "signedByUsername": { "type": "string" },
+        "signatureMeaning": { "type": "string" },
+        "signedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studyId", "studyCode", "animalId", "animalCode", "groupCode", "recordType", "studyDay", "bodyWeightG", "bodyTempC", "foodGivenG", "foodRemainingG", "obsCategory", "obsFinding", "obsSeverity", "doseTargetMgKg", "doseVolumeMl", "doseRoute", "testArticleLot", "notes", "operatorName", "qaSigned", "createdAt", "updatedAt"]
+    },
+    "ClinPathSample": {
+      "title": "ClinPathSample",
+      "description": "Clinical pathology specimen and laboratory analytical panel results",
+      "type": "object",
+      "properties": {
+        "studyId": { "type": "string" },
+        "studyCode": { "type": "string" },
+        "animalId": { "type": "string" },
+        "animalCode": { "type": "string" },
+        "sampleCode": { "type": "string" },
+        "matrix": { "type": "string" },
+        "panel": { "type": "string", "enum": ["HEMATOLOGY", "BIOCHEMISTRY", "COAGULATION", "URINALYSIS"] },
+        "studyDay": { "type": "integer" },
+        "status": { "type": "string", "enum": ["COLLECTED", "IN_ANALYSIS", "VERIFIED"] },
+        "wbc": { "type": "number" },
+        "rbc": { "type": "number" },
+        "hgb": { "type": "number" },
+        "plt": { "type": "number" },
+        "alt": { "type": "number" },
+        "ast": { "type": "number" },
+        "bun": { "type": "number" },
+        "crea": { "type": "number" },
+        "abnormalFlags": { "type": "string" },
+        "notes": { "type": "string" },
+        "qaSigned": { "type": "boolean" },
+        "signedByUsername": { "type": "string" },
+        "signatureMeaning": { "type": "string" },
+        "signedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studyId", "studyCode", "animalId", "animalCode", "sampleCode", "matrix", "panel", "studyDay", "status", "wbc", "rbc", "hgb", "plt", "alt", "ast", "bun", "crea", "abnormalFlags", "notes", "qaSigned", "createdAt", "updatedAt"]
+    },
+    "TestArticle": {
+      "title": "TestArticle",
+      "description": "Test article and control article pharmacy lot inventory",
+      "type": "object",
+      "properties": {
+        "compoundCode": { "type": "string" },
+        "name": { "type": "string" },
+        "lotNumber": { "type": "string" },
+        "purityPct": { "type": "number" },
+        "storageCondition": { "type": "string" },
+        "balanceQty": { "type": "number" },
+        "unit": { "type": "string" },
+        "expiryDate": { "type": "string" },
+        "coaStatus": { "type": "string", "enum": ["APPROVED", "QUARANTINE", "EXPIRED"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["compoundCode", "name", "lotNumber", "purityPct", "storageCondition", "balanceQty", "unit", "expiryDate", "coaStatus", "notes", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable 21 CFR Part 11 GLP audit trail and electronic signature entry",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["STUDY", "ANIMAL", "IN_LIFE", "CLINPATH", "TEST_ARTICLE", "E_SIGN"] },
+        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "STATUS_CHANGE", "DISPENSE", "E_SIGN", "DELETE"] },
+        "entityType": { "type": "string" },
+        "entityId": { "type": "string" },
+        "entityLabel": { "type": "string" },
+        "summary": { "type": "string" },
+        "reason": { "type": "string" },
+        "operatorName": { "type": "string" },
+        "operatorUid": { "type": "string" },
+        "operatorId": { "type": "string" },
+        "signatureMeaning": { "type": "string" },
+        "signedByUsername": { "type": "string" },
+        "beforeData": { "type": "string" },
+        "afterData": { "type": "string" },
+        "signedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "action", "entityType", "entityId", "entityLabel", "summary", "reason", "operatorName", "operatorUid", "operatorId", "signatureMeaning", "beforeData", "afterData", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/LabProfile" },
+      "description": "User lab profile document"
+    },
+    "/users/{userId}/studies/{studyId}": {
+      "schema": { "$ref": "#/entities/Study" },
+      "description": "Preclinical studies owned by user"
+    },
+    "/users/{userId}/animals/{animalId}": {
+      "schema": { "$ref": "#/entities/AnimalSubject" },
+      "description": "Animal subjects enrolled in user studies"
+    },
+    "/users/{userId}/inLifeRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/InLifeRecord" },
+      "description": "In-life body weight, clinical observations, and dosing records"
+    },
+    "/users/{userId}/clinPathSamples/{sampleId}": {
+      "schema": { "$ref": "#/entities/ClinPathSample" },
+      "description": "Clinical pathology samples and assay results"
+    },
+    "/users/{userId}/testArticles/{articleId}": {
+      "schema": { "$ref": "#/entities/TestArticle" },
+      "description": "Test article lots and formulation inventory"
+    },
+    "/users/{userId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only GLP audit trail entries"
+    }
+  }
+}

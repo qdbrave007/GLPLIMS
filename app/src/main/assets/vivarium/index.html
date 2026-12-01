@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PreClin 3D Vivarium</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0c1524;
+      touch-action: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #vivarium-root {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #webgl-fallback {
+      display: none;
+      position: fixed;
+      inset: 0;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      color: #cbd5e1;
+      font-size: 14px;
+      background: #0c1524;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://vivarium.local/assets/vivarium/vendor/three.module.min.js",
+        "three/addons/controls/OrbitControls.js": "https://vivarium.local/assets/vivarium/vendor/controls/OrbitControls.js",
+        "three/addons/environments/RoomEnvironment.js": "https://vivarium.local/assets/vivarium/vendor/environments/RoomEnvironment.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="vivarium-root"></div>
+  <div id="webgl-fallback">3D WebGL viewport unavailable on this device.</div>
+  <script type="module" src="https://vivarium.local/assets/vivarium/vivarium.js"></script>
+</body>
+</html>

@@ -1,0 +1,368 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+
+    function isValidLabProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.email is string && data.email.size() <= 120 &&
+             data.roleTitle is string && data.roleTitle.size() >= 1 && data.roleTitle.size() <= 60 &&
+             data.department is string && data.department.size() >= 1 && data.department.size() <= 60 &&
+             (!('eSignSalt' in data) || (data.eSignSalt is string && data.eSignSalt.size() <= 64)) &&
+             (!('eSignPasswordHash' in data) || (data.eSignPasswordHash is string && data.eSignPasswordHash.size() <= 128));
+    }
+
+    function isValidStudy(data) {
+      return data.studyCode is string && data.studyCode.size() >= 2 && data.studyCode.size() <= 40 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             data.studyType in ['TOX', 'PK', 'SAFETY_PHARM', 'REPRO'] &&
+             data.species is string && data.species.size() >= 1 && data.species.size() <= 50 &&
+             data.strain is string && data.strain.size() >= 1 && data.strain.size() <= 50 &&
+             data.glpStatus in ['GLP', 'NON_GLP'] &&
+             data.studyDirector is string && data.studyDirector.size() >= 1 && data.studyDirector.size() <= 60 &&
+             data.status in ['PROTOCOL', 'IN_LIFE', 'REPORTING', 'LOCKED'] &&
+             data.startDate is string && data.startDate.size() >= 4 && data.startDate.size() <= 30 &&
+             data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 1095 &&
+             data.doseGroupLabels is list && data.doseGroupLabels.size() <= 8 &&
+             (data.doseGroupLabels.size() == 0 || data.doseGroupLabels[0] is string) &&
+             data.qaSigned is bool &&
+             (!('signedByUsername' in data) || (data.signedByUsername is string && data.signedByUsername.size() <= 120)) &&
+             (!('signatureMeaning' in data) || (data.signatureMeaning is string && data.signatureMeaning.size() <= 80)) &&
+             (!('signedAt' in data) || isValidTimestamp(data.signedAt));
+    }
+
+    function isValidAnimal(data) {
+      return isValidId(data.studyId) &&
+             data.studyCode is string && data.studyCode.size() >= 2 && data.studyCode.size() <= 40 &&
+             data.animalCode is string && data.animalCode.size() >= 1 && data.animalCode.size() <= 30 &&
+             (!('species' in data) || (data.species is string && data.species.size() >= 1 && data.species.size() <= 50)) &&
+             (!('strain' in data) || (data.strain is string && data.strain.size() >= 1 && data.strain.size() <= 50)) &&
+             data.sex in ['M', 'F'] &&
+             (!('birthDate' in data) || (data.birthDate is string && data.birthDate.size() >= 4 && data.birthDate.size() <= 30)) &&
+             data.groupCode is string && data.groupCode.size() >= 1 && data.groupCode.size() <= 20 &&
+             data.groupLabel is string && data.groupLabel.size() >= 1 && data.groupLabel.size() <= 60 &&
+             data.doseLevelMgKg is number && data.doseLevelMgKg >= 0 && data.doseLevelMgKg <= 50000 &&
+             data.cageId is string && data.cageId.size() >= 1 && data.cageId.size() <= 30 &&
+             data.rfidTag is string && data.rfidTag.size() <= 40 &&
+             data.baselineWeightG is number && data.baselineWeightG > 0 && data.baselineWeightG <= 100000 &&
+             data.latestWeightG is number && data.latestWeightG > 0 && data.latestWeightG <= 100000 &&
+             data.status in ['QUARANTINE', 'ACTIVE', 'RECOVERY', 'MORIBUND', 'SACRIFICED', 'FOUND_DEAD'] &&
+             (!('source' in data) || (data.source is string && data.source.size() >= 1 && data.source.size() <= 80)) &&
+             (!('healthStatus' in data) || data.healthStatus in ['HEALTHY', 'OBSERVATION', 'MILD_SYMPTOM', 'RECOVERING', 'CRITICAL']);
+    }
+
+    function isValidInLifeRecord(data) {
+      return isValidId(data.studyId) &&
+             data.studyCode is string && data.studyCode.size() >= 2 && data.studyCode.size() <= 40 &&
+             isValidId(data.animalId) &&
+             data.animalCode is string && data.animalCode.size() >= 1 && data.animalCode.size() <= 30 &&
+             data.groupCode is string && data.groupCode.size() >= 1 && data.groupCode.size() <= 20 &&
+             data.recordType in ['BODY_WEIGHT', 'CLINICAL_OBS', 'DOSING', 'FEEDING', 'TEMPERATURE', 'QUARANTINE'] &&
+             data.studyDay is int && data.studyDay >= -30 && data.studyDay <= 1095 &&
+             data.bodyWeightG is number && data.bodyWeightG >= 0 && data.bodyWeightG <= 100000 &&
+             (!('bodyTempC' in data) || (data.bodyTempC is number && data.bodyTempC >= 0 && data.bodyTempC <= 50)) &&
+             (!('foodGivenG' in data) || (data.foodGivenG is number && data.foodGivenG >= 0 && data.foodGivenG <= 50000)) &&
+             data.foodRemainingG is number && data.foodRemainingG >= 0 && data.foodRemainingG <= 50000 &&
+             data.obsCategory is string && data.obsCategory.size() <= 60 &&
+             data.obsFinding is string && data.obsFinding.size() <= 120 &&
+             data.obsSeverity in ['NONE', 'MILD', 'MODERATE', 'SEVERE'] &&
+             data.doseTargetMgKg is number && data.doseTargetMgKg >= 0 && data.doseTargetMgKg <= 50000 &&
+             data.doseVolumeMl is number && data.doseVolumeMl >= 0 && data.doseVolumeMl <= 5000 &&
+             data.doseRoute is string && data.doseRoute.size() <= 30 &&
+             data.testArticleLot is string && data.testArticleLot.size() <= 50 &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.operatorName is string && data.operatorName.size() >= 1 && data.operatorName.size() <= 60 &&
+             data.qaSigned is bool &&
+             (!('signedByUsername' in data) || (data.signedByUsername is string && data.signedByUsername.size() <= 120)) &&
+             (!('signatureMeaning' in data) || (data.signatureMeaning is string && data.signatureMeaning.size() <= 80)) &&
+             (!('signedAt' in data) || isValidTimestamp(data.signedAt));
+    }
+
+    function isValidClinPathSample(data) {
+      return isValidId(data.studyId) &&
+             data.studyCode is string && data.studyCode.size() >= 2 && data.studyCode.size() <= 40 &&
+             isValidId(data.animalId) &&
+             data.animalCode is string && data.animalCode.size() >= 1 && data.animalCode.size() <= 30 &&
+             data.sampleCode is string && data.sampleCode.size() >= 2 && data.sampleCode.size() <= 40 &&
+             data.matrix is string && data.matrix.size() >= 1 && data.matrix.size() <= 40 &&
+             data.panel in ['HEMATOLOGY', 'BIOCHEMISTRY', 'COAGULATION', 'URINALYSIS'] &&
+             data.studyDay is int && data.studyDay >= -30 && data.studyDay <= 1095 &&
+             data.status in ['COLLECTED', 'IN_ANALYSIS', 'VERIFIED'] &&
+             data.wbc is number && data.wbc >= 0 && data.wbc <= 500 &&
+             data.rbc is number && data.rbc >= 0 && data.rbc <= 50 &&
+             data.hgb is number && data.hgb >= 0 && data.hgb <= 400 &&
+             data.plt is number && data.plt >= 0 && data.plt <= 5000 &&
+             data.alt is number && data.alt >= 0 && data.alt <= 10000 &&
+             data.ast is number && data.ast >= 0 && data.ast <= 10000 &&
+             data.bun is number && data.bun >= 0 && data.bun <= 500 &&
+             data.crea is number && data.crea >= 0 && data.crea <= 5000 &&
+             data.abnormalFlags is string && data.abnormalFlags.size() <= 120 &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.qaSigned is bool &&
+             (!('signedByUsername' in data) || (data.signedByUsername is string && data.signedByUsername.size() <= 120)) &&
+             (!('signatureMeaning' in data) || (data.signatureMeaning is string && data.signatureMeaning.size() <= 80)) &&
+             (!('signedAt' in data) || isValidTimestamp(data.signedAt));
+    }
+
+    function isValidTestArticle(data) {
+      return data.compoundCode is string && data.compoundCode.size() >= 2 && data.compoundCode.size() <= 40 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.lotNumber is string && data.lotNumber.size() >= 2 && data.lotNumber.size() <= 50 &&
+             data.purityPct is number && data.purityPct >= 0 && data.purityPct <= 100 &&
+             data.storageCondition is string && data.storageCondition.size() >= 1 && data.storageCondition.size() <= 40 &&
+             data.balanceQty is number && data.balanceQty >= 0 && data.balanceQty <= 1000000 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20 &&
+             data.expiryDate is string && data.expiryDate.size() >= 4 && data.expiryDate.size() <= 30 &&
+             data.coaStatus in ['APPROVED', 'QUARANTINE', 'EXPIRED'] &&
+             data.notes is string && data.notes.size() <= 300;
+    }
+
+    function isValidAuditLog(data, userId) {
+      return data.category in ['STUDY', 'ANIMAL', 'IN_LIFE', 'CLINPATH', 'TEST_ARTICLE', 'E_SIGN'] &&
+             data.action in ['CREATE', 'UPDATE', 'STATUS_CHANGE', 'DISPENSE', 'E_SIGN', 'DELETE'] &&
+             data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 40 &&
+             data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+             data.entityLabel is string && data.entityLabel.size() >= 1 && data.entityLabel.size() <= 100 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300 &&
+             data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200 &&
+             data.operatorName is string && data.operatorName.size() >= 1 && data.operatorName.size() <= 60 &&
+             data.operatorUid is string && data.operatorUid == userId &&
+             (!('operatorId' in data) || (data.operatorId is string && data.operatorId == userId)) &&
+             data.signatureMeaning is string && data.signatureMeaning.size() <= 80 &&
+             (!('signedByUsername' in data) || (data.signedByUsername is string && data.signedByUsername.size() <= 120)) &&
+             (!('beforeData' in data) || (data.beforeData is string && data.beforeData.size() <= 600)) &&
+             (!('afterData' in data) || (data.afterData is string && data.afterData.size() <= 600)) &&
+             (!('signedAt' in data) || isValidTimestamp(data.signedAt));
+    }
+
+    // --- USER PROFILE & SUBCOLLECTIONS ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'roleTitle', 'department', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'roleTitle', 'department', 'eSignSalt', 'eSignPasswordHash', 'createdAt', 'updatedAt']) &&
+                       isValidLabProfile(incoming(), userId) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidLabProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'roleTitle', 'department', 'eSignSalt', 'eSignPasswordHash', 'updatedAt']);
+
+      allow delete: if false;
+
+      // 1. Studies
+      match /studies/{studyId} {
+        allow get: if isOwner(userId) && isValidId(studyId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(studyId) &&
+                         incoming().keys().hasAll(['studyCode', 'title', 'studyType', 'species', 'strain', 'glpStatus', 'studyDirector', 'status', 'startDate', 'durationDays', 'doseGroupLabels', 'qaSigned', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['studyCode', 'title', 'studyType', 'species', 'strain', 'glpStatus', 'studyDirector', 'status', 'startDate', 'durationDays', 'doseGroupLabels', 'qaSigned', 'signedByUsername', 'signatureMeaning', 'signedAt', 'createdAt', 'updatedAt']) &&
+                         isValidStudy(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(studyId) &&
+                         isValidStudy(incoming()) &&
+                         existing().status != 'LOCKED' &&
+                         incoming().studyCode == existing().studyCode &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         (
+                           // Action: Update study metadata or transition status
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'studyType', 'species', 'strain', 'glpStatus', 'studyDirector', 'status', 'startDate', 'durationDays', 'doseGroupLabels', 'updatedAt']) ||
+                           // Action: QA / Study Director Electronic Sign-Off
+                           (incoming().qaSigned == true && incoming().diff(existing()).affectedKeys().hasOnly(['qaSigned', 'status', 'signedByUsername', 'signatureMeaning', 'signedAt', 'updatedAt']))
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(studyId) && existing().status == 'PROTOCOL';
+      }
+
+      // 2. Animal Subjects
+      match /animals/{animalId} {
+        allow get: if isOwner(userId) && isValidId(animalId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(animalId) &&
+                         incoming().keys().hasAll(['studyId', 'studyCode', 'animalCode', 'species', 'strain', 'sex', 'birthDate', 'groupCode', 'groupLabel', 'doseLevelMgKg', 'cageId', 'rfidTag', 'baselineWeightG', 'latestWeightG', 'status', 'source', 'healthStatus', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['studyId', 'studyCode', 'animalCode', 'species', 'strain', 'sex', 'birthDate', 'groupCode', 'groupLabel', 'doseLevelMgKg', 'cageId', 'rfidTag', 'baselineWeightG', 'latestWeightG', 'status', 'source', 'healthStatus', 'createdAt', 'updatedAt']) &&
+                         isValidAnimal(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/studies/$(incoming().studyId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(animalId) &&
+                         isValidAnimal(incoming()) &&
+                         incoming().studyId == existing().studyId &&
+                         incoming().studyCode == existing().studyCode &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         (
+                           // Action: Update weight after in-life capture
+                           incoming().diff(existing()).affectedKeys().hasOnly(['latestWeightG', 'updatedAt']) ||
+                           // Action: Update animal cage, status, health, source, group, or subject metadata
+                           incoming().diff(existing()).affectedKeys().hasOnly(['cageId', 'rfidTag', 'status', 'healthStatus', 'source', 'groupCode', 'groupLabel', 'doseLevelMgKg', 'latestWeightG', 'species', 'strain', 'birthDate', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(animalId);
+      }
+
+      // 3. In-Life Data Capture Records
+      match /inLifeRecords/{recordId} {
+        allow get: if isOwner(userId) && isValidId(recordId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(recordId) &&
+                         incoming().keys().hasAll(['studyId', 'studyCode', 'animalId', 'animalCode', 'groupCode', 'recordType', 'studyDay', 'bodyWeightG', 'bodyTempC', 'foodGivenG', 'foodRemainingG', 'obsCategory', 'obsFinding', 'obsSeverity', 'doseTargetMgKg', 'doseVolumeMl', 'doseRoute', 'testArticleLot', 'notes', 'operatorName', 'qaSigned', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['studyId', 'studyCode', 'animalId', 'animalCode', 'groupCode', 'recordType', 'studyDay', 'bodyWeightG', 'bodyTempC', 'foodGivenG', 'foodRemainingG', 'obsCategory', 'obsFinding', 'obsSeverity', 'doseTargetMgKg', 'doseVolumeMl', 'doseRoute', 'testArticleLot', 'notes', 'operatorName', 'qaSigned', 'signedByUsername', 'signatureMeaning', 'signedAt', 'createdAt', 'updatedAt']) &&
+                         isValidInLifeRecord(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/studies/$(incoming().studyId)) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/animals/$(incoming().animalId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(recordId) &&
+                         isValidInLifeRecord(incoming()) &&
+                         existing().qaSigned == false &&
+                         incoming().studyId == existing().studyId &&
+                         incoming().animalId == existing().animalId &&
+                         incoming().recordType == existing().recordType &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         (
+                           // Action: Amend un-signed clinical values (weight, food consumption, dosing, temp, obs) + optional E-Sign attestation
+                           (incoming().qaSigned == false && incoming().diff(existing()).affectedKeys().hasOnly(['studyDay', 'bodyWeightG', 'bodyTempC', 'foodGivenG', 'foodRemainingG', 'obsCategory', 'obsFinding', 'obsSeverity', 'doseTargetMgKg', 'doseVolumeMl', 'doseRoute', 'testArticleLot', 'notes', 'signedByUsername', 'signatureMeaning', 'signedAt', 'updatedAt'])) ||
+                           // Action: Electronic Sign-Off (locks record)
+                           (incoming().qaSigned == true && incoming().diff(existing()).affectedKeys().hasOnly(['qaSigned', 'signedByUsername', 'signatureMeaning', 'signedAt', 'updatedAt']))
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(recordId) && existing().qaSigned == false;
+      }
+
+      // 4. Clinical Pathology Samples
+      match /clinPathSamples/{sampleId} {
+        allow get: if isOwner(userId) && isValidId(sampleId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sampleId) &&
+                         incoming().keys().hasAll(['studyId', 'studyCode', 'animalId', 'animalCode', 'sampleCode', 'matrix', 'panel', 'studyDay', 'status', 'wbc', 'rbc', 'hgb', 'plt', 'alt', 'ast', 'bun', 'crea', 'abnormalFlags', 'notes', 'qaSigned', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['studyId', 'studyCode', 'animalId', 'animalCode', 'sampleCode', 'matrix', 'panel', 'studyDay', 'status', 'wbc', 'rbc', 'hgb', 'plt', 'alt', 'ast', 'bun', 'crea', 'abnormalFlags', 'notes', 'qaSigned', 'signedByUsername', 'signatureMeaning', 'signedAt', 'createdAt', 'updatedAt']) &&
+                         isValidClinPathSample(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/studies/$(incoming().studyId)) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/animals/$(incoming().animalId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(sampleId) &&
+                         isValidClinPathSample(incoming()) &&
+                         existing().qaSigned == false &&
+                         incoming().studyId == existing().studyId &&
+                         incoming().animalId == existing().animalId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         (
+                           // Action: Enter or update lab analytical panel values (e-signed edit allowed before QA lock)
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'matrix', 'panel', 'studyDay', 'wbc', 'rbc', 'hgb', 'plt', 'alt', 'ast', 'bun', 'crea', 'abnormalFlags', 'notes', 'signedByUsername', 'signatureMeaning', 'signedAt', 'updatedAt']) ||
+                           // Action: Verify & E-Sign sample
+                           (incoming().qaSigned == true && incoming().diff(existing()).affectedKeys().hasOnly(['qaSigned', 'status', 'signedByUsername', 'signatureMeaning', 'signedAt', 'updatedAt']))
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(sampleId) && existing().qaSigned == false;
+      }
+
+      // 5. Test Articles & Formulations
+      match /testArticles/{articleId} {
+        allow get: if isOwner(userId) && isValidId(articleId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(articleId) &&
+                         incoming().keys().hasAll(['compoundCode', 'name', 'lotNumber', 'purityPct', 'storageCondition', 'balanceQty', 'unit', 'expiryDate', 'coaStatus', 'notes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['compoundCode', 'name', 'lotNumber', 'purityPct', 'storageCondition', 'balanceQty', 'unit', 'expiryDate', 'coaStatus', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidTestArticle(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(articleId) &&
+                         isValidTestArticle(incoming()) &&
+                         incoming().compoundCode == existing().compoundCode &&
+                         incoming().lotNumber == existing().lotNumber &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         (
+                           // Action: Dispense / adjust balance quantity
+                           incoming().diff(existing()).affectedKeys().hasOnly(['balanceQty', 'notes', 'updatedAt']) ||
+                           // Action: Update COA / storage status
+                           incoming().diff(existing()).affectedKeys().hasOnly(['coaStatus', 'storageCondition', 'notes', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(articleId);
+      }
+
+      // 6. Immutable GLP Audit Trail (Append-Only)
+      match /auditLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll(['category', 'action', 'entityType', 'entityId', 'entityLabel', 'summary', 'reason', 'operatorName', 'operatorUid', 'signatureMeaning', 'createdAt']) &&
+                         incoming().keys().hasOnly(['category', 'action', 'entityType', 'entityId', 'entityLabel', 'summary', 'reason', 'operatorName', 'operatorUid', 'operatorId', 'signatureMeaning', 'signedByUsername', 'beforeData', 'afterData', 'signedAt', 'createdAt']) &&
+                         isValidAuditLog(incoming(), userId) &&
+                         isValidTimestamp(incoming().createdAt);
+
+        // 21 CFR Part 11: Audit logs cannot be modified or deleted once committed
+        allow update, delete: if false;
+      }
+    }
+  }
+}

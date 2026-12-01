@@ -1,0 +1,6 @@
+{
+  "name": "PreClin LIMS",
+  "description": "药物非临床GLP实验室管理系统，覆盖专题管理、受试动物队列与分组、在体数据采集（给药、体重、摄食、临床症状观察）、临床病理检验、供试品管理及GLP电子签名与审计追踪。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

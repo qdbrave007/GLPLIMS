@@ -31,7 +31,8 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope,
 ) {
-    if (Firebase.auth.currentUser != null) {
+    val hasUser = runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)
+    if (hasUser) {
         onAuthSuccess()
         return
     }

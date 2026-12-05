@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Biotech
+import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Pets
@@ -61,9 +62,12 @@ import com.example.data.model.AnimalSubject
 import com.example.data.model.AuditLog
 import com.example.data.model.InLifeRecord
 import com.example.data.model.LabProfile
+import com.example.data.model.OrgRole
+import com.example.data.model.Organization
 import com.example.data.model.Study
 import com.example.data.model.StudyOverviewHelper
 import com.example.data.model.StudyOverviewSummary
+import com.example.ui.adaptive.LocalAdaptiveSpec
 import com.example.ui.components.BodyWeightTrendChart
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MetricKpiCard
@@ -102,8 +106,12 @@ fun DashboardScreen(
     studyOverviewState: UiState<StudyOverviewSummary>? = null,
     onNavigateToGroupingForStudy: ((String) -> Unit)? = null,
     onNavigateToQrScanner: () -> Unit = {},
+    activeOrganization: Organization? = null,
+    activeOrgRole: OrgRole = OrgRole.ORG_OWNER,
+    onNavigateToOrgManagement: () -> Unit = {},
 ) {
     val strings = LocalStrings.current
+    val spec = LocalAdaptiveSpec.current
     val profile = (profileState as? UiState.Success)?.data
     val studies = (studiesState as? UiState.Success)?.data.orEmpty()
     val animals = (animalsState as? UiState.Success)?.data.orEmpty()
@@ -126,7 +134,7 @@ fun DashboardScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(spec.horizontalPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // Hero Banner Workbench Header
@@ -217,6 +225,83 @@ fun DashboardScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color(0xFFCBD5E1),
                             )
+                            if (activeOrganization != null) {
+                                Spacer(Modifier.height(6.dp))
+                                Surface(
+                                    onClick = onNavigateToOrgManagement,
+                                    color = Color(0xFF0EA5E9).copy(alpha = 0.25f),
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier.testTag("dashboard_org_badge"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Business,
+                                            contentDescription = strings.orgConsoleTitle,
+                                            tint = Color(0xFFE0F2FE),
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = "${activeOrganization.name} · ${strings.orgRoleLabel(activeOrgRole)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (activeOrganization == null) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dashboard_setup_org_card"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.orgNoOrgPromptTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = strings.orgNoOrgPromptSub,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        FilledTonalButton(
+                            onClick = onNavigateToOrgManagement,
+                            modifier = Modifier.testTag("dashboard_open_org_btn"),
+                        ) {
+                            Icon(Icons.Filled.Business, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(strings.orgOpenConsoleBtn, maxLines = 1)
                         }
                     }
                 }
@@ -285,9 +370,9 @@ fun DashboardScreen(
             )
         }
 
-        // 2x2 KPI Strip
+        // Responsive KPI Strip (2x2 on mobile/medium, 4x1 on Expanded/iPad Pro)
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (spec.kpiColumns >= 4) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -313,11 +398,6 @@ fun DashboardScreen(
                             .clickable { onNavigateToAnimalList() }
                             .testTag("kpi_active_animals"),
                     )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
                     MetricKpiCard(
                         title = strings.kpiPendingESign,
                         value = "${metrics.pendingSignOffs}",
@@ -339,6 +419,60 @@ fun DashboardScreen(
                             .clickable { onNavigateToInLife() },
                     )
                 }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        MetricKpiCard(
+                            title = strings.kpiActiveStudies,
+                            value = "${metrics.activeStudies}",
+                            subtitle = String.format(Locale.US, strings.kpiTotalStudiesFmt, metrics.totalStudies),
+                            accentColor = LabSemanticColors.InLifeCyan,
+                            icon = Icons.Filled.Biotech,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onNavigateToStudies() },
+                        )
+                        MetricKpiCard(
+                            title = strings.kpiActiveAnimals,
+                            value = "${metrics.activeAnimals}",
+                            subtitle = String.format(Locale.US, strings.kpiTotalAnimalsFmt, metrics.totalAnimals),
+                            accentColor = LabSemanticColors.VerifiedGreen,
+                            icon = Icons.Filled.Pets,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onNavigateToAnimalList() }
+                                .testTag("kpi_active_animals"),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        MetricKpiCard(
+                            title = strings.kpiPendingESign,
+                            value = "${metrics.pendingSignOffs}",
+                            subtitle = strings.kpiPendingESignSub,
+                            accentColor = LabSemanticColors.WarningAmber,
+                            icon = Icons.Filled.VerifiedUser,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onNavigateToAudit() },
+                        )
+                        MetricKpiCard(
+                            title = strings.kpiAlerts,
+                            value = "${metrics.alertCount}",
+                            subtitle = strings.kpiAlertsSub,
+                            accentColor = if (metrics.alertCount > 0) LabSemanticColors.AlertRed else LabSemanticColors.LockedSlate,
+                            icon = Icons.Filled.WarningAmber,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onNavigateToInLife() },
+                        )
+                    }
+                }
             }
         }
 
@@ -351,222 +485,155 @@ fun DashboardScreen(
             )
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(
-                    onClick = onNavigateToVivarium3D,
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                    tonalElevation = 2.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("quick_vivarium_3d"),
-                ) {
+                if (spec.isMediumOrWider) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(LabSemanticColors.InLifeCyan.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.ViewInAr,
-                                contentDescription = strings.quickVivariumTitle,
-                                tint = LabSemanticColors.InLifeCyan,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.quickVivariumTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = strings.quickVivariumSub,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
+                        FeaturedActionCard(
+                            title = strings.quickVivariumTitle,
+                            subtitle = strings.quickVivariumSub,
+                            icon = Icons.Filled.ViewInAr,
+                            iconBgColor = LabSemanticColors.InLifeCyan.copy(alpha = 0.18f),
+                            iconTint = LabSemanticColors.InLifeCyan,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            onClick = onNavigateToVivarium3D,
+                            modifier = Modifier.weight(1f).testTag("quick_vivarium_3d"),
+                        )
+                        FeaturedActionCard(
+                            title = strings.quickSummaryAnalyticsTitle,
+                            subtitle = strings.summaryScreenSubtitle,
+                            icon = Icons.Filled.BarChart,
+                            iconBgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                            onClick = onNavigateToSummaryAnalytics,
+                            modifier = Modifier.weight(1f).testTag("quick_summary_analytics"),
+                        )
+                        FeaturedActionCard(
+                            title = strings.quickQrScannerTitle,
+                            subtitle = strings.quickQrScannerSub,
+                            icon = Icons.Filled.QrCodeScanner,
+                            iconBgColor = LabSemanticColors.VerifiedGreen.copy(alpha = 0.16f),
+                            iconTint = LabSemanticColors.VerifiedGreen,
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
+                            onClick = onNavigateToQrScanner,
+                            modifier = Modifier.weight(1f).testTag("quick_qr_scanner"),
                         )
                     }
+                } else {
+                    FeaturedActionCard(
+                        title = strings.quickVivariumTitle,
+                        subtitle = strings.quickVivariumSub,
+                        icon = Icons.Filled.ViewInAr,
+                        iconBgColor = LabSemanticColors.InLifeCyan.copy(alpha = 0.18f),
+                        iconTint = LabSemanticColors.InLifeCyan,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        onClick = onNavigateToVivarium3D,
+                        modifier = Modifier.fillMaxWidth().testTag("quick_vivarium_3d"),
+                    )
+                    FeaturedActionCard(
+                        title = strings.quickSummaryAnalyticsTitle,
+                        subtitle = strings.summaryScreenSubtitle,
+                        icon = Icons.Filled.BarChart,
+                        iconBgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        onClick = onNavigateToSummaryAnalytics,
+                        modifier = Modifier.fillMaxWidth().testTag("quick_summary_analytics"),
+                    )
+                    FeaturedActionCard(
+                        title = strings.quickQrScannerTitle,
+                        subtitle = strings.quickQrScannerSub,
+                        icon = Icons.Filled.QrCodeScanner,
+                        iconBgColor = LabSemanticColors.VerifiedGreen.copy(alpha = 0.16f),
+                        iconTint = LabSemanticColors.VerifiedGreen,
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
+                        onClick = onNavigateToQrScanner,
+                        modifier = Modifier.fillMaxWidth().testTag("quick_qr_scanner"),
+                    )
                 }
-                Surface(
-                    onClick = onNavigateToSummaryAnalytics,
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-                    tonalElevation = 1.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("quick_summary_analytics"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.BarChart,
-                                contentDescription = strings.quickSummaryAnalyticsTitle,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.quickSummaryAnalyticsTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = strings.summaryScreenSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-                Surface(
-                    onClick = onNavigateToQrScanner,
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
-                    tonalElevation = 1.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("quick_qr_scanner"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(LabSemanticColors.VerifiedGreen.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.QrCodeScanner,
-                                contentDescription = strings.quickQrScannerTitle,
-                                tint = LabSemanticColors.VerifiedGreen,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.quickQrScannerTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = strings.quickQrScannerSub,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    QuickActionTile(
+
+                val quickTiles = listOf(
+                    DashboardQuickTileSpec(
                         title = strings.quickAnimalListTitle,
                         subtitle = strings.quickAnimalListSub,
                         icon = Icons.Filled.Pets,
                         color = LabSemanticColors.InLifeCyan,
+                        tag = "quick_animal_list",
                         onClick = onNavigateToAnimalList,
-                        modifier = Modifier.weight(1f).testTag("quick_animal_list"),
-                    )
-                    QuickActionTile(
+                    ),
+                    DashboardQuickTileSpec(
                         title = strings.quickAnimalEntryTitle,
                         subtitle = strings.quickAnimalEntrySub,
                         icon = Icons.Filled.AddCircleOutline,
                         color = MaterialTheme.colorScheme.primary,
+                        tag = "quick_animal_entry",
                         onClick = onNavigateToAnimalEntry,
-                        modifier = Modifier.weight(1f).testTag("quick_animal_entry"),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    QuickActionTile(
+                    ),
+                    DashboardQuickTileSpec(
                         title = strings.quickGroupingTitle,
                         subtitle = strings.quickGroupingSub,
                         icon = Icons.Filled.Groups,
                         color = LabSemanticColors.VerifiedGreen,
+                        tag = "quick_animal_grouping",
                         onClick = onNavigateToGrouping,
-                        modifier = Modifier.weight(1f).testTag("quick_animal_grouping"),
-                    )
-                    QuickActionTile(
+                    ),
+                    DashboardQuickTileSpec(
                         title = strings.quickWeightTitle,
                         subtitle = strings.quickWeightSub,
                         icon = Icons.Filled.MonitorWeight,
                         color = MaterialTheme.colorScheme.primary,
+                        tag = "quick_body_weight",
                         onClick = onNavigateToInLife,
-                        modifier = Modifier.weight(1f).testTag("quick_body_weight"),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    QuickActionTile(
+                    ),
+                    DashboardQuickTileSpec(
                         title = strings.quickObsTitle,
                         subtitle = strings.quickObsSub,
                         icon = Icons.Filled.Visibility,
                         color = LabSemanticColors.WarningAmber,
+                        tag = "quick_clin_obs",
                         onClick = onNavigateToInLife,
-                        modifier = Modifier.weight(1f).testTag("quick_clin_obs"),
-                    )
-                    QuickActionTile(
+                    ),
+                    DashboardQuickTileSpec(
                         title = strings.quickClinPathEntryTitle,
                         subtitle = strings.quickClinPathEntrySub,
                         icon = Icons.Filled.Science,
                         color = MaterialTheme.colorScheme.secondary,
+                        tag = "quick_clin_path",
                         onClick = onNavigateToClinPathEntry,
-                        modifier = Modifier.weight(1f).testTag("quick_clin_path"),
-                    )
+                    ),
+                    DashboardQuickTileSpec(
+                        title = strings.quickOrgTitle,
+                        subtitle = strings.quickOrgSub,
+                        icon = Icons.Filled.Business,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        tag = "quick_org_management",
+                        onClick = onNavigateToOrgManagement,
+                    ),
+                )
+                val cols = spec.quickActionColumns
+                quickTiles.chunked(cols).forEach { rowTiles ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        rowTiles.forEach { item ->
+                            QuickActionTile(
+                                title = item.title,
+                                subtitle = item.subtitle,
+                                icon = item.icon,
+                                color = item.color,
+                                onClick = item.onClick,
+                                modifier = Modifier.weight(1f).testTag(item.tag),
+                            )
+                        }
+                        repeat(cols - rowTiles.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
+
                 Surface(
                     onClick = onNavigateToUserManual,
                     shape = RoundedCornerShape(16.dp),
@@ -658,63 +725,36 @@ fun DashboardScreen(
                     onAction = onNavigateToStudies,
                 )
             }
+        } else if (spec.isTwoPane) {
+            val studyRows = studies.take(4).chunked(2)
+            items(studyRows, key = { row -> "dash_study_row_" + row.joinToString("_") { it.id } }) { rowStudies ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    rowStudies.forEach { study ->
+                        val studyAnimalCount = animals.count { it.studyId == study.id }
+                        DashboardStudyCard(
+                            study = study,
+                            studyAnimalCount = studyAnimalCount,
+                            onClick = { onOpenStudyDetail(study.id) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (rowStudies.size < 2) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
         } else {
             items(studies.take(3), key = { it.id }) { study ->
                 val studyAnimalCount = animals.count { it.studyId == study.id }
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenStudyDetail(study.id) },
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = study.studyCode,
-                                style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            StudyStatusBadge(status = study.parsedStatus, qaSigned = study.qaSigned)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = study.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = String.format(
-                                    Locale.US,
-                                    strings.studyCardMetaFmt,
-                                    study.species,
-                                    strings.studyType(study.parsedType),
-                                    studyAnimalCount,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = strings.openStudyDetailCd,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
+                DashboardStudyCard(
+                    study = study,
+                    studyAnimalCount = studyAnimalCount,
+                    onClick = { onOpenStudyDetail(study.id) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
@@ -739,42 +779,209 @@ fun DashboardScreen(
                     )
                 }
             }
-            items(auditLogs.take(3), key = { it.id }) { log ->
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+            if (spec.isTwoPane) {
+                val auditRows = auditLogs.take(4).chunked(2)
+                items(auditRows, key = { row -> "dash_audit_row_" + row.joinToString("_") { it.id } }) { rowLogs ->
                     Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${strings.auditAction(log.parsedAction)} · ${log.entityLabel}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = log.summary,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                        rowLogs.forEach { log ->
+                            DashboardAuditCard(
+                                log = log,
+                                modifier = Modifier.weight(1f),
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = formatTimestamp(log.createdAt),
-                            style = LabMonoTextStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (rowLogs.size < 2) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
+                }
+            } else {
+                items(auditLogs.take(3), key = { it.id }) { log ->
+                    DashboardAuditCard(
+                        log = log,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
 
         item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+private data class DashboardQuickTileSpec(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val color: Color,
+    val tag: String,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun FeaturedActionCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    iconBgColor: Color,
+    iconTint: Color,
+    containerColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        tonalElevation = 1.dp,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(iconBgColor),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = iconTint,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DashboardStudyCard(
+    study: Study,
+    studyAnimalCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalStrings.current
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = study.studyCode,
+                    style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                StudyStatusBadge(status = study.parsedStatus, qaSigned = study.qaSigned)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = study.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        strings.studyCardMetaFmt,
+                        study.species,
+                        strings.studyType(study.parsedType),
+                        studyAnimalCount,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = strings.openStudyDetailCd,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardAuditCard(
+    log: AuditLog,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalStrings.current
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${strings.auditAction(log.parsedAction)} · ${log.entityLabel}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = log.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = formatTimestamp(log.createdAt),
+                style = LabMonoTextStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

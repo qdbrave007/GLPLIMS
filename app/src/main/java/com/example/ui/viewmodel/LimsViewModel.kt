@@ -24,6 +24,13 @@ import com.example.data.model.InLifeRecord
 import com.example.data.model.InLifeRecordType
 import com.example.data.model.LabProfile
 import com.example.data.model.ObsSeverity
+import com.example.data.model.OrgMember
+import com.example.data.model.OrgMemberStatus
+import com.example.data.model.OrgMembershipSummary
+import com.example.data.model.OrgPermission
+import com.example.data.model.OrgPlanTier
+import com.example.data.model.OrgRole
+import com.example.data.model.Organization
 import com.example.data.model.Study
 import com.example.data.model.StudyOverviewHelper
 import com.example.data.model.StudyOverviewSummary
@@ -33,6 +40,7 @@ import com.example.data.model.TestArticle
 import com.example.data.repository.LimsDataSource
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,7 +48,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -130,6 +141,44 @@ class LimsViewModel(
 
     val auditLogsState: StateFlow<UiState<List<AuditLog>>> =
         repository.observeAuditLogs(currentUserId).toUiState("加载审计追踪失败")
+
+    val orgMembershipsState: StateFlow<UiState<List<OrgMembershipSummary>>> =
+        repository.observeUserOrgMemberships(currentUserId).toUiState("加载所属组织列表失败")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val activeOrganizationState: StateFlow<UiState<Organization?>> =
+        profileState
+            .map { (it as? UiState.Success)?.data?.activeOrgId.orEmpty() }
+            .distinctUntilChanged()
+            .flatMapLatest { orgId ->
+                if (orgId.isBlank()) flowOf(null) else repository.observeOrganization(orgId)
+            }
+            .toUiState("加载当前组织详情失败")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val orgMembersState: StateFlow<UiState<List<OrgMember>>> =
+        profileState
+            .map { (it as? UiState.Success)?.data?.activeOrgId.orEmpty() }
+            .distinctUntilChanged()
+            .flatMapLatest { orgId ->
+                if (orgId.isBlank()) flowOf(emptyList()) else repository.observeOrgMembers(orgId)
+            }
+            .toUiState("加载组织成员与角色列表失败")
+
+    val activeOrgRole: StateFlow<OrgRole> =
+        combine(profileState, orgMembersState) { profileUi, membersUi ->
+            val profile = (profileUi as? UiState.Success)?.data
+            val members = (membersUi as? UiState.Success)?.data.orEmpty()
+            val memberEntry = members.firstOrNull { it.userId == currentUserId || it.id == currentUserId }
+            memberEntry?.parsedRole ?: profile?.parsedOrgRole ?: OrgRole.ORG_OWNER
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = OrgRole.ORG_OWNER,
+        )
+
+    fun hasPermission(permission: OrgPermission): Boolean =
+        activeOrgRole.value.hasPermission(permission)
 
     val metrics: StateFlow<LimsDashboardMetrics> = combine(
         studiesState,
@@ -600,9 +649,14 @@ class LimsViewModel(
         foodGivenG: Double,
         foodRemainingG: Double,
         bodyTempC: Double = 0.0,
+        obsCategory: String = "",
+        obsFinding: String = "",
+        obsSeverity: ObsSeverity = ObsSeverity.NONE,
         notes: String = "",
         eSign: ESignSubmissionMetadata? = null,
     ) {
+        val cleanCategory = obsCategory.trim().take(60)
+        val cleanFinding = obsFinding.trim().take(120)
         val record = InLifeRecord(
             studyId = study.id,
             studyCode = study.studyCode,
@@ -615,11 +669,17 @@ class LimsViewModel(
             foodGivenG = foodGivenG,
             foodRemainingG = foodRemainingG,
             bodyTempC = bodyTempC,
+            obsCategory = cleanCategory,
+            obsFinding = cleanFinding,
+            obsSeverity = obsSeverity.code,
             notes = notes,
             operatorName = currentOperatorName(),
         )
         val consumed = if (foodGivenG > 0.0) (foodGivenG - foodRemainingG).coerceAtLeast(0.0) else 0.0
-        runMutation("已保存 ${animal.animalCode} Day $studyDay 体征 (体重 ${weightG}g · 净摄食 ${String.format(java.util.Locale.US, "%.1f", consumed)}g)") {
+        val symptomSuffix = if (cleanFinding.isNotBlank() || obsSeverity != ObsSeverity.NONE) {
+            " · 症状 ${cleanFinding.ifBlank { obsSeverity.labelZh }} (${obsSeverity.labelZh})"
+        } else ""
+        runMutation("已保存 ${animal.animalCode} Day $studyDay 体征 (体重 ${weightG}g · 净摄食 ${String.format(java.util.Locale.US, "%.1f", consumed)}g$symptomSuffix)") {
             repository.recordInLifeData(currentUserId, record, currentOperatorName(), eSign)
         }
     }
@@ -986,6 +1046,116 @@ class LimsViewModel(
     fun updateProfileRole(displayName: String, roleTitle: String, department: String) {
         runMutation("实验员档案已更新") {
             repository.updateProfileRole(currentUserId, displayName, roleTitle, department)
+        }
+    }
+
+    fun createOrganization(
+        orgName: String,
+        orgCode: String,
+        planTier: OrgPlanTier,
+    ) {
+        val profile = (profileState.value as? UiState.Success)?.data
+        val opName = currentOperatorName()
+        runMutation("已创建组织《$orgName》并自动配置为组织管理员 (Owner)") {
+            repository.createOrganization(
+                userId = currentUserId,
+                displayName = profile?.displayName ?: opName,
+                email = profile?.email ?: authEmail,
+                department = profile?.department ?: "非临床安全评价中心",
+                orgName = orgName,
+                orgCode = orgCode,
+                planTier = planTier,
+                operatorName = opName,
+            )
+        }
+    }
+
+    fun joinOrganizationByInvite(inviteCode: String) {
+        val profile = (profileState.value as? UiState.Success)?.data
+        val opName = currentOperatorName()
+        runMutation("已通过邀请码加入组织工作区") {
+            repository.joinOrganizationByInvite(
+                userId = currentUserId,
+                displayName = profile?.displayName ?: opName,
+                email = profile?.email ?: authEmail,
+                department = profile?.department ?: "非临床安全评价中心",
+                inviteCode = inviteCode,
+                operatorName = opName,
+            )
+        }
+    }
+
+    fun switchActiveOrganization(orgId: String) {
+        runMutation("已切换当前所属组织机构") {
+            repository.switchActiveOrganization(
+                userId = currentUserId,
+                orgId = orgId,
+                operatorName = currentOperatorName(),
+            )
+        }
+    }
+
+    fun addOrInviteOrgMember(
+        orgId: String,
+        memberUserId: String,
+        displayName: String,
+        email: String,
+        role: OrgRole,
+        department: String,
+    ) {
+        runMutation("已添加成员 $displayName (${role.labelZh})") {
+            repository.addOrInviteOrgMember(
+                userId = currentUserId,
+                orgId = orgId,
+                memberUserId = memberUserId,
+                displayName = displayName,
+                email = email,
+                role = role,
+                department = department,
+                operatorName = currentOperatorName(),
+            )
+        }
+    }
+
+    fun updateOrgMemberRoleAndStatus(
+        orgId: String,
+        memberId: String,
+        newRole: OrgRole,
+        newStatus: OrgMemberStatus,
+        newDepartment: String,
+    ) {
+        runMutation("成员角色与状态已更新 (${newRole.labelZh})") {
+            repository.updateOrgMemberRoleAndStatus(
+                userId = currentUserId,
+                orgId = orgId,
+                memberId = memberId,
+                newRole = newRole,
+                newStatus = newStatus,
+                newDepartment = newDepartment,
+                operatorName = currentOperatorName(),
+            )
+        }
+    }
+
+    fun removeOrgMember(orgId: String, memberId: String) {
+        runMutation("已将该成员移出当前组织") {
+            repository.removeOrgMember(
+                userId = currentUserId,
+                orgId = orgId,
+                memberId = memberId,
+                operatorName = currentOperatorName(),
+            )
+        }
+    }
+
+    fun rotateOrgInviteCode(orgId: String, defaultRole: OrgRole) {
+        runMutation("组织团队邀请码已轮换更新") {
+            repository.rotateOrgInviteCode(
+                userId = currentUserId,
+                orgId = orgId,
+                defaultRole = defaultRole,
+                operatorName = currentOperatorName(),
+            )
         }
     }
 }

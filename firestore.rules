@@ -41,7 +41,11 @@ service cloud.firestore {
              data.roleTitle is string && data.roleTitle.size() >= 1 && data.roleTitle.size() <= 60 &&
              data.department is string && data.department.size() >= 1 && data.department.size() <= 60 &&
              (!('eSignSalt' in data) || (data.eSignSalt is string && data.eSignSalt.size() <= 64)) &&
-             (!('eSignPasswordHash' in data) || (data.eSignPasswordHash is string && data.eSignPasswordHash.size() <= 128));
+             (!('eSignPasswordHash' in data) || (data.eSignPasswordHash is string && data.eSignPasswordHash.size() <= 128)) &&
+             (!('activeOrgId' in data) || (data.activeOrgId is string && data.activeOrgId.size() <= 128)) &&
+             (!('activeOrgName' in data) || (data.activeOrgName is string && data.activeOrgName.size() <= 80)) &&
+             (!('activeOrgRole' in data) || data.activeOrgRole in ['ORG_OWNER', 'STUDY_DIRECTOR', 'QA_AUDITOR', 'RESEARCHER', 'VIVARIUM_TECH', 'VIEWER']) &&
+             (!('accountTier' in data) || (data.accountTier is string && data.accountTier.size() <= 24));
     }
 
     function isValidStudy(data) {
@@ -150,7 +154,7 @@ service cloud.firestore {
     }
 
     function isValidAuditLog(data, userId) {
-      return data.category in ['STUDY', 'ANIMAL', 'IN_LIFE', 'CLINPATH', 'TEST_ARTICLE', 'E_SIGN'] &&
+      return data.category in ['STUDY', 'ANIMAL', 'IN_LIFE', 'CLINPATH', 'TEST_ARTICLE', 'E_SIGN', 'ORGANIZATION'] &&
              data.action in ['CREATE', 'UPDATE', 'STATUS_CHANGE', 'DISPENSE', 'E_SIGN', 'DELETE'] &&
              data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 40 &&
              data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
@@ -167,6 +171,72 @@ service cloud.firestore {
              (!('signedAt' in data) || isValidTimestamp(data.signedAt));
     }
 
+    function isValidOrgRole(role) {
+      return role in ['ORG_OWNER', 'STUDY_DIRECTOR', 'QA_AUDITOR', 'RESEARCHER', 'VIVARIUM_TECH', 'VIEWER'];
+    }
+
+    function isValidOrganization(data) {
+      return data.orgCode is string && data.orgCode.size() >= 2 && data.orgCode.size() <= 24 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.planTier in ['STARTER', 'PRO_GLP', 'ENTERPRISE'] &&
+             isValidId(data.ownerUid) &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60 &&
+             data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 24 &&
+             data.status in ['ACTIVE', 'SUSPENDED'] &&
+             data.memberCount is int && data.memberCount >= 1 && data.memberCount <= 10000;
+    }
+
+    function isValidOrgMember(data, orgId) {
+      return data.orgId is string && data.orgId == orgId &&
+             data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 80 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.email is string && data.email.size() <= 120 &&
+             isValidOrgRole(data.role) &&
+             data.department is string && data.department.size() >= 1 && data.department.size() <= 60 &&
+             data.status in ['ACTIVE', 'INVITED', 'SUSPENDED'] &&
+             data.invitedByUid is string && data.invitedByUid.size() <= 128 &&
+             (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() <= 24));
+    }
+
+    function isValidOrgMembershipSummary(data, orgId) {
+      return data.orgId is string && data.orgId == orgId &&
+             data.orgCode is string && data.orgCode.size() >= 2 && data.orgCode.size() <= 24 &&
+             data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 80 &&
+             data.planTier in ['STARTER', 'PRO_GLP', 'ENTERPRISE'] &&
+             isValidOrgRole(data.role) &&
+             data.status in ['ACTIVE', 'INVITED', 'SUSPENDED'] &&
+             data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 24;
+    }
+
+    function isValidOrgInvite(data, inviteCode) {
+      return data.inviteCode is string && data.inviteCode == inviteCode &&
+             isValidId(data.orgId) &&
+             data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 80 &&
+             data.orgCode is string && data.orgCode.size() >= 2 && data.orgCode.size() <= 24 &&
+             data.planTier in ['STARTER', 'PRO_GLP', 'ENTERPRISE'] &&
+             isValidOrgRole(data.defaultRole) &&
+             isValidId(data.createdByUid) &&
+             data.active is bool;
+    }
+
+    function isOrgOwnerDoc(orgId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/organizations/$(orgId)) &&
+             get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isOrgMember(orgId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid));
+    }
+
+    function isActiveOrgAdmin(orgId) {
+      return isOrgMember(orgId) &&
+             get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role == 'ORG_OWNER' &&
+             get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.status == 'ACTIVE';
+    }
+
     // --- USER PROFILE & SUBCOLLECTIONS ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -175,7 +245,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(userId) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'email', 'roleTitle', 'department', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'roleTitle', 'department', 'eSignSalt', 'eSignPasswordHash', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'roleTitle', 'department', 'eSignSalt', 'eSignPasswordHash', 'activeOrgId', 'activeOrgName', 'activeOrgRole', 'accountTier', 'createdAt', 'updatedAt']) &&
                        isValidLabProfile(incoming(), userId) &&
                        isValidTimestamp(incoming().createdAt) &&
                        isValidTimestamp(incoming().updatedAt);
@@ -186,7 +256,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        isValidTimestamp(incoming().updatedAt) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'roleTitle', 'department', 'eSignSalt', 'eSignPasswordHash', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'roleTitle', 'department', 'eSignSalt', 'eSignPasswordHash', 'activeOrgId', 'activeOrgName', 'activeOrgRole', 'accountTier', 'updatedAt']);
 
       allow delete: if false;
 
@@ -363,6 +433,151 @@ service cloud.firestore {
         // 21 CFR Part 11: Audit logs cannot be modified or deleted once committed
         allow update, delete: if false;
       }
+
+      // 7. User Organization Memberships Index
+      match /orgMemberships/{orgId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'orgCode', 'orgName', 'planTier', 'role', 'status', 'inviteCode', 'joinedAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'orgCode', 'orgName', 'planTier', 'role', 'status', 'inviteCode', 'joinedAt', 'updatedAt']) &&
+                         isValidOrgMembershipSummary(incoming(), orgId) &&
+                         isValidTimestamp(incoming().joinedAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(orgId) &&
+                         isValidOrgMembershipSummary(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().joinedAt == existing().joinedAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['orgName', 'planTier', 'role', 'status', 'inviteCode', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(orgId);
+      }
+    }
+
+    // --- MULTI-TENANT COMMERCIAL ORGANIZATIONS & RBAC MEMBERS ---
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId) && (isOrgMember(orgId) || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(orgId) &&
+                       incoming().keys().hasAll(['orgCode', 'name', 'planTier', 'ownerUid', 'ownerName', 'inviteCode', 'status', 'memberCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['orgCode', 'name', 'planTier', 'ownerUid', 'ownerName', 'inviteCode', 'status', 'memberCount', 'createdAt', 'updatedAt']) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       isValidOrganization(incoming()) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isValidId(orgId) &&
+                       isValidOrganization(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().orgCode == existing().orgCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       (
+                         (
+                           (isOrgOwnerDoc(orgId) || isActiveOrgAdmin(orgId)) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'planTier', 'inviteCode', 'status', 'memberCount', 'updatedAt'])
+                         ) ||
+                         (
+                           isSignedIn() &&
+                           incoming().memberCount == existing().memberCount + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']) &&
+                           existsAfter(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid))
+                         )
+                       );
+
+      allow delete: if isOrgOwnerDoc(orgId);
+
+      match /members/{memberId} {
+        allow get: if isValidId(orgId) && isValidId(memberId) && (isOrgMember(orgId) || isOrgOwnerDoc(orgId) || isOwner(memberId));
+        allow list: if isValidId(orgId) && (isOrgMember(orgId) || isOrgOwnerDoc(orgId));
+
+        allow create: if isValidId(orgId) &&
+                         isValidId(memberId) &&
+                         incoming().keys().hasAll(['orgId', 'orgName', 'userId', 'displayName', 'email', 'role', 'department', 'status', 'invitedByUid', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'orgName', 'userId', 'displayName', 'email', 'role', 'department', 'status', 'invitedByUid', 'inviteCode', 'createdAt', 'updatedAt']) &&
+                         isValidOrgMember(incoming(), orgId) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         (
+                           // 1. Organization owner or active ORG_OWNER adding/inviting a member seat
+                           (
+                             (isOrgOwnerDoc(orgId) || isActiveOrgAdmin(orgId)) &&
+                             incoming().invitedByUid == request.auth.uid
+                           ) ||
+                           // 2. Creator adding their own ORG_OWNER seat atomically in the org-creation batch
+                           (
+                             isOwner(memberId) &&
+                             incoming().userId == request.auth.uid &&
+                             incoming().role == 'ORG_OWNER' &&
+                             getAfter(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid
+                           ) ||
+                           // 3. New user self-joining via a valid active invite code
+                           (
+                             isOwner(memberId) &&
+                             incoming().userId == request.auth.uid &&
+                             ('inviteCode' in incoming()) &&
+                             exists(/databases/$(database)/documents/orgInvites/$(incoming().inviteCode)) &&
+                             get(/databases/$(database)/documents/orgInvites/$(incoming().inviteCode)).data.active == true &&
+                             get(/databases/$(database)/documents/orgInvites/$(incoming().inviteCode)).data.orgId == orgId &&
+                             incoming().role == get(/databases/$(database)/documents/orgInvites/$(incoming().inviteCode)).data.defaultRole
+                           )
+                         );
+
+        allow update: if isValidId(orgId) &&
+                         isValidId(memberId) &&
+                         isValidOrgMember(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         (isOrgOwnerDoc(orgId) || isActiveOrgAdmin(orgId)) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'department', 'displayName', 'updatedAt']);
+
+        allow delete: if isValidId(orgId) &&
+                         isValidId(memberId) &&
+                         (
+                           ((isOrgOwnerDoc(orgId) || isActiveOrgAdmin(orgId)) && existing().userId != get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid) ||
+                           (isOwner(memberId) && existing().userId == request.auth.uid && existing().userId != get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid)
+                         );
+      }
+    }
+
+    // --- EXACT-KEY ORGANIZATION INVITE REGISTRY ---
+    match /orgInvites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(inviteCode) &&
+                       incoming().keys().hasAll(['inviteCode', 'orgId', 'orgName', 'orgCode', 'planTier', 'defaultRole', 'createdByUid', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['inviteCode', 'orgId', 'orgName', 'orgCode', 'planTier', 'defaultRole', 'createdByUid', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       isValidOrgInvite(incoming(), inviteCode) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       (
+                         getAfter(/databases/$(database)/documents/organizations/$(incoming().orgId)).data.ownerUid == request.auth.uid ||
+                         isActiveOrgAdmin(incoming().orgId)
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(inviteCode) &&
+                       isValidOrgInvite(incoming(), inviteCode) &&
+                       incoming().inviteCode == existing().inviteCode &&
+                       incoming().orgId == existing().orgId &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       (isOrgOwnerDoc(existing().orgId) || isActiveOrgAdmin(existing().orgId)) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['defaultRole', 'active', 'planTier', 'orgName', 'updatedAt']);
+
+      allow delete: if isSignedIn() && (isOrgOwnerDoc(existing().orgId) || isActiveOrgAdmin(existing().orgId));
     }
   }
 }

@@ -85,6 +85,7 @@ import com.example.data.model.ESignVerifyResult
 import com.example.data.model.InLifeRecord
 import com.example.data.model.Study
 import com.example.data.model.TestArticle
+import com.example.ui.adaptive.LocalAdaptiveSpec
 import com.example.ui.components.AnimalBarcodeScannerDialog
 import com.example.ui.components.AnimalHematologyTrendChartCard
 import com.example.ui.components.AnimalHematologyTrendHelper
@@ -176,6 +177,7 @@ fun LabsAndPharmacyScreen(
     onReportExportFeedback: (String) -> Unit = {},
 ) {
     val strings = LocalStrings.current
+    val spec = LocalAdaptiveSpec.current
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     val studies = (studiesState as? UiState.Success)?.data.orEmpty()
@@ -213,7 +215,7 @@ fun LabsAndPharmacyScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("labs_lazy_column"),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(spec.horizontalPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
@@ -327,155 +329,44 @@ fun LabsAndPharmacyScreen(
                         subtitle = if (animals.isEmpty()) strings.emptySamplesSubNoAnimals else strings.emptySamplesSub,
                     )
                 }
+            } else if (spec.isTwoPane) {
+                val sampleRows = samples.chunked(2)
+                items(sampleRows, key = { row -> "sample_row_" + row.joinToString("_") { it.id } }) { rowSamples ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        rowSamples.forEach { sample ->
+                            ClinPathSampleCard(
+                                sample = sample,
+                                linkedAnimal = animalsById[sample.animalId],
+                                operatorName = operatorName,
+                                isMutating = isMutating,
+                                onEdit = { editingSample = sample },
+                                onESign = { eSignSampleTarget = sample },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("clinpath_card_${sample.sampleCode}"),
+                            )
+                        }
+                        if (rowSamples.size < 2) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
             } else {
                 items(samples, key = { it.id }) { sample ->
-                    val linkedAnimal = animalsById[sample.animalId]
-                    val hasHem = sample.wbc > 0.0 || sample.rbc > 0.0 || sample.hgb > 0.0 || sample.plt > 0.0
-                    val hasBio = sample.alt > 0.0 || sample.ast > 0.0 || sample.bun > 0.0 || sample.crea > 0.0
-
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    ClinPathSampleCard(
+                        sample = sample,
+                        linkedAnimal = animalsById[sample.animalId],
+                        operatorName = operatorName,
+                        isMutating = isMutating,
+                        onEdit = { editingSample = sample },
+                        onESign = { eSignSampleTarget = sample },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("clinpath_card_${sample.sampleCode}"),
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "${sample.sampleCode} · ${sample.animalCode}",
-                                    style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    StatusPill(
-                                        label = strings.clinPathStatus(sample.parsedStatus),
-                                        containerColor = if (sample.parsedStatus == ClinPathStatus.VERIFIED) LabSemanticColors.VerifiedGreenBg else LabSemanticColors.InLifeCyanBg,
-                                        contentColor = if (sample.parsedStatus == ClinPathStatus.VERIFIED) LabSemanticColors.VerifiedGreen else LabSemanticColors.InLifeCyan,
-                                    )
-                                    if (sample.qaSigned) {
-                                        StatusPill(
-                                            label = strings.signedBadge,
-                                            containerColor = LabSemanticColors.VerifiedGreenBg,
-                                            contentColor = LabSemanticColors.VerifiedGreen,
-                                            icon = Icons.Filled.VerifiedUser,
-                                        )
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "${sample.studyCode} · ${strings.clinPathPanel(sample.parsedPanel)} · ${sample.matrix} · Day ${sample.studyDay}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (linkedAnimal != null) {
-                                Text(
-                                    text = String.format(
-                                        Locale.US,
-                                        strings.sampleAnimalSummaryFmt,
-                                        linkedAnimal.species,
-                                        linkedAnimal.strain,
-                                        strings.animalSex(linkedAnimal.parsedSex),
-                                        linkedAnimal.groupCode,
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                )
-                            }
-                            Spacer(Modifier.height(10.dp))
-
-                            if (hasHem || sample.parsedPanel == ClinPathPanel.HEMATOLOGY) {
-                                LabMetricStrip(
-                                    listOf(
-                                        "WBC" to "${sample.wbc} 10⁹/L",
-                                        "RBC" to "${sample.rbc} 10¹²/L",
-                                        "HGB" to "${sample.hgb} g/L",
-                                        "PLT" to "${sample.plt} 10⁹/L",
-                                    )
-                                )
-                            }
-                            if (hasBio || sample.parsedPanel == ClinPathPanel.BIOCHEMISTRY) {
-                                if (hasHem || sample.parsedPanel == ClinPathPanel.HEMATOLOGY) {
-                                    Spacer(Modifier.height(6.dp))
-                                }
-                                LabMetricStrip(
-                                    listOf(
-                                        "ALT" to "${sample.alt} U/L",
-                                        "AST" to "${sample.ast} U/L",
-                                        "BUN" to "${sample.bun} mmol/L",
-                                        "CREA" to "${sample.crea} μmol/L",
-                                    )
-                                )
-                            }
-
-                            if (sample.abnormalFlags.isNotBlank()) {
-                                Spacer(Modifier.height(8.dp))
-                                Surface(
-                                    color = LabSemanticColors.AlertRedBg,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = "${strings.abnormalFlagPrefix}${sample.abnormalFlags}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = LabSemanticColors.AlertRed,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    )
-                                }
-                            }
-
-                            if (sample.notes.isNotBlank()) {
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = sample.notes,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-
-                            if (sample.signedAt != null || sample.signedByUsername.isNotBlank()) {
-                                Spacer(Modifier.height(6.dp))
-                                val signedTime = formatExactTimestamp(sample.signedAt ?: sample.createdAt)
-                                Text(
-                                    text = "${strings.eSignSignedByLabel}${sample.signedByUsername.ifBlank { operatorName }} · ${strings.eSignSignedAtLabel}$signedTime",
-                                    style = LabMonoTextStyle,
-                                    color = LabSemanticColors.VerifiedGreen,
-                                    modifier = Modifier.testTag("clinpath_signed_at_${sample.sampleCode}"),
-                                )
-                            }
-
-                            if (!sample.qaSigned) {
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { editingSample = sample },
-                                        enabled = !isMutating,
-                                        modifier = Modifier.testTag("edit_clinpath_${sample.sampleCode}"),
-                                    ) {
-                                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(strings.editSampleBtn)
-                                    }
-                                    FilledTonalButton(
-                                        onClick = { eSignSampleTarget = sample },
-                                        enabled = !isMutating,
-                                    ) {
-                                        Icon(Icons.Filled.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(strings.verifyAndSignBtn)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    )
                 }
             }
         } else if (selectedTab == 1) {
@@ -549,85 +440,34 @@ fun LabsAndPharmacyScreen(
                         onAction = { showAddArticleDialog = true },
                     )
                 }
-            } else {
-                items(articles, key = { it.id }) { article ->
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            } else if (spec.isTwoPane) {
+                val articleRows = articles.chunked(2)
+                items(articleRows, key = { row -> "article_row_" + row.joinToString("_") { it.id } }) { rowArticles ->
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "${article.compoundCode} · ${article.lotNumber}",
-                                    style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                StatusPill(
-                                    label = strings.coaStatus(article.parsedCoaStatus),
-                                    containerColor = if (article.parsedCoaStatus == CoaStatus.APPROVED) LabSemanticColors.VerifiedGreenBg else LabSemanticColors.WarningAmberBg,
-                                    contentColor = if (article.parsedCoaStatus == CoaStatus.APPROVED) LabSemanticColors.VerifiedGreen else LabSemanticColors.WarningAmber,
-                                )
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(text = article.name, style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(6.dp))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                StatusPill(
-                                    label = String.format(Locale.US, strings.purityFmt, article.purityPct.toString()),
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                StatusPill(
-                                    label = article.storageCondition,
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                                StatusPill(
-                                    label = String.format(Locale.US, strings.expiryFmt, article.expiryDate),
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "${strings.balanceLabel}${article.balanceQty} ${article.unit}",
-                                        style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
-                                        color = if (article.balanceQty < 50.0) LabSemanticColors.WarningAmber else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    if (article.notes.isNotBlank()) {
-                                        Text(
-                                            text = article.notes,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                Button(
-                                    onClick = { dispenseTarget = article },
-                                    enabled = !isMutating && article.balanceQty > 0.0 && article.parsedCoaStatus == CoaStatus.APPROVED,
-                                    modifier = Modifier.testTag("dispense_article_btn_${article.id}"),
-                                ) {
-                                    Icon(Icons.Filled.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(strings.dispenseBtn)
-                                }
-                            }
+                        rowArticles.forEach { article ->
+                            TestArticleInventoryCard(
+                                article = article,
+                                isMutating = isMutating,
+                                onDispenseClick = { dispenseTarget = article },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (rowArticles.size < 2) {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
+                }
+            } else {
+                items(articles, key = { it.id }) { article ->
+                    TestArticleInventoryCard(
+                        article = article,
+                        isMutating = isMutating,
+                        onDispenseClick = { dispenseTarget = article },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
@@ -908,6 +748,252 @@ fun LabsAndPharmacyScreen(
                 eSignSampleTarget = null
             },
         )
+    }
+}
+
+@Composable
+private fun ClinPathSampleCard(
+    sample: ClinPathSample,
+    linkedAnimal: AnimalSubject?,
+    operatorName: String,
+    isMutating: Boolean,
+    onEdit: () -> Unit,
+    onESign: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalStrings.current
+    val hasHem = sample.wbc > 0.0 || sample.rbc > 0.0 || sample.hgb > 0.0 || sample.plt > 0.0
+    val hasBio = sample.alt > 0.0 || sample.ast > 0.0 || sample.bun > 0.0 || sample.crea > 0.0
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = modifier,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${sample.sampleCode} · ${sample.animalCode}",
+                    style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(
+                        label = strings.clinPathStatus(sample.parsedStatus),
+                        containerColor = if (sample.parsedStatus == ClinPathStatus.VERIFIED) LabSemanticColors.VerifiedGreenBg else LabSemanticColors.InLifeCyanBg,
+                        contentColor = if (sample.parsedStatus == ClinPathStatus.VERIFIED) LabSemanticColors.VerifiedGreen else LabSemanticColors.InLifeCyan,
+                    )
+                    if (sample.qaSigned) {
+                        StatusPill(
+                            label = strings.signedBadge,
+                            containerColor = LabSemanticColors.VerifiedGreenBg,
+                            contentColor = LabSemanticColors.VerifiedGreen,
+                            icon = Icons.Filled.VerifiedUser,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${sample.studyCode} · ${strings.clinPathPanel(sample.parsedPanel)} · ${sample.matrix} · Day ${sample.studyDay}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (linkedAnimal != null) {
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        strings.sampleAnimalSummaryFmt,
+                        linkedAnimal.species,
+                        linkedAnimal.strain,
+                        strings.animalSex(linkedAnimal.parsedSex),
+                        linkedAnimal.groupCode,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+
+            if (hasHem || sample.parsedPanel == ClinPathPanel.HEMATOLOGY) {
+                LabMetricStrip(
+                    listOf(
+                        "WBC" to "${sample.wbc} 10⁹/L",
+                        "RBC" to "${sample.rbc} 10¹²/L",
+                        "HGB" to "${sample.hgb} g/L",
+                        "PLT" to "${sample.plt} 10⁹/L",
+                    )
+                )
+            }
+            if (hasBio || sample.parsedPanel == ClinPathPanel.BIOCHEMISTRY) {
+                if (hasHem || sample.parsedPanel == ClinPathPanel.HEMATOLOGY) {
+                    Spacer(Modifier.height(6.dp))
+                }
+                LabMetricStrip(
+                    listOf(
+                        "ALT" to "${sample.alt} U/L",
+                        "AST" to "${sample.ast} U/L",
+                        "BUN" to "${sample.bun} mmol/L",
+                        "CREA" to "${sample.crea} μmol/L",
+                    )
+                )
+            }
+
+            if (sample.abnormalFlags.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    color = LabSemanticColors.AlertRedBg,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "${strings.abnormalFlagPrefix}${sample.abnormalFlags}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LabSemanticColors.AlertRed,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
+            if (sample.notes.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = sample.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (sample.signedAt != null || sample.signedByUsername.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                val signedTime = formatExactTimestamp(sample.signedAt ?: sample.createdAt)
+                Text(
+                    text = "${strings.eSignSignedByLabel}${sample.signedByUsername.ifBlank { operatorName }} · ${strings.eSignSignedAtLabel}$signedTime",
+                    style = LabMonoTextStyle,
+                    color = LabSemanticColors.VerifiedGreen,
+                    modifier = Modifier.testTag("clinpath_signed_at_${sample.sampleCode}"),
+                )
+            }
+
+            if (!sample.qaSigned) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    OutlinedButton(
+                        onClick = onEdit,
+                        enabled = !isMutating,
+                        modifier = Modifier.testTag("edit_clinpath_${sample.sampleCode}"),
+                    ) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.editSampleBtn)
+                    }
+                    FilledTonalButton(
+                        onClick = onESign,
+                        enabled = !isMutating,
+                    ) {
+                        Icon(Icons.Filled.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.verifyAndSignBtn)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TestArticleInventoryCard(
+    article: TestArticle,
+    isMutating: Boolean,
+    onDispenseClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalStrings.current
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = modifier,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${article.compoundCode} · ${article.lotNumber}",
+                    style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                StatusPill(
+                    label = strings.coaStatus(article.parsedCoaStatus),
+                    containerColor = if (article.parsedCoaStatus == CoaStatus.APPROVED) LabSemanticColors.VerifiedGreenBg else LabSemanticColors.WarningAmberBg,
+                    contentColor = if (article.parsedCoaStatus == CoaStatus.APPROVED) LabSemanticColors.VerifiedGreen else LabSemanticColors.WarningAmber,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(text = article.name, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StatusPill(
+                    label = String.format(Locale.US, strings.purityFmt, article.purityPct.toString()),
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                StatusPill(
+                    label = article.storageCondition,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                StatusPill(
+                    label = String.format(Locale.US, strings.expiryFmt, article.expiryDate),
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${strings.balanceLabel}${article.balanceQty} ${article.unit}",
+                        style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
+                        color = if (article.balanceQty < 50.0) LabSemanticColors.WarningAmber else MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (article.notes.isNotBlank()) {
+                        Text(
+                            text = article.notes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = onDispenseClick,
+                    enabled = !isMutating && article.balanceQty > 0.0 && article.parsedCoaStatus == CoaStatus.APPROVED,
+                    modifier = Modifier.testTag("dispense_article_btn_${article.id}"),
+                ) {
+                    Icon(Icons.Filled.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.dispenseBtn)
+                }
+            }
+        }
     }
 }
 

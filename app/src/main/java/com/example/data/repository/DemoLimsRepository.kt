@@ -20,31 +20,52 @@ import com.example.data.model.InLifeRecord
 import com.example.data.model.InLifeRecordType
 import com.example.data.model.LabProfile
 import com.example.data.model.ObsSeverity
+import com.example.data.model.OrgCodeHelper
+import com.example.data.model.OrgInvite
+import com.example.data.model.OrgMember
+import com.example.data.model.OrgMemberStatus
+import com.example.data.model.OrgMembershipSummary
+import com.example.data.model.OrgPlanTier
+import com.example.data.model.OrgRole
+import com.example.data.model.OrgStatus
+import com.example.data.model.Organization
 import com.example.data.model.Study
 import com.example.data.model.StudyStatus
 import com.example.data.model.StudyType
 import com.example.data.model.TestArticle
+import com.example.ui.i18n.LocalRegisteredAccount
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import java.util.UUID
 
-class DemoLimsRepository : LimsDataSource {
+class DemoLimsRepository(
+    initialAccount: LocalRegisteredAccount? = null,
+) : LimsDataSource {
 
     private val initialDemoSalt = GlpESignCredentialHelper.generateSaltHex()
     private val initialDemoHash = GlpESignCredentialHelper.hashPassword("demo", initialDemoSalt)
 
+    private val initialUserId = initialAccount?.userId?.takeIf { it.isNotBlank() } ?: "demo_local_user"
+    private val initialDisplayName = initialAccount?.displayName?.takeIf { it.isNotBlank() } ?: "Demo 研究员 (demo)"
+
     private val profileFlow = MutableStateFlow<LabProfile?>(
         LabProfile(
-            id = "demo_local_user",
-            userId = "demo_local_user",
-            displayName = "Demo 研究员 (demo)",
-            email = "demo@preclin-lims.local",
-            roleTitle = "专题负责人 (Study Director · Demo)",
-            department = "非临床毒理与安全评价实验室",
-            eSignSalt = initialDemoSalt,
-            eSignPasswordHash = initialDemoHash,
+            id = initialUserId,
+            userId = initialUserId,
+            displayName = initialDisplayName,
+            email = initialAccount?.email?.ifBlank { "demo@preclin-lims.local" } ?: "demo@preclin-lims.local",
+            roleTitle = initialAccount?.jobTitle?.ifBlank { "专题负责人 (Study Director)" } ?: "专题负责人 (Study Director · Demo)",
+            department = initialAccount?.department?.ifBlank { "非临床毒理与安全评价实验室" } ?: "非临床毒理与安全评价实验室",
+            eSignSalt = initialAccount?.passwordSalt?.ifBlank { initialDemoSalt } ?: initialDemoSalt,
+            eSignPasswordHash = initialAccount?.passwordHash?.ifBlank { initialDemoHash } ?: initialDemoHash,
+            activeOrgId = "org_demo_glp",
+            activeOrgName = "PreClin GLP Labs",
+            activeOrgRole = OrgRole.ORG_OWNER.code,
+            accountTier = "COMMERCIAL",
+            localUsername = initialAccount?.username.orEmpty(),
             createdAt = Timestamp.now(),
             updatedAt = Timestamp.now(),
         )
@@ -57,8 +78,13 @@ class DemoLimsRepository : LimsDataSource {
     private val testArticlesFlow = MutableStateFlow<List<TestArticle>>(emptyList())
     private val auditLogsFlow = MutableStateFlow<List<AuditLog>>(emptyList())
 
+    private val orgsMapFlow = MutableStateFlow<Map<String, Organization>>(emptyMap())
+    private val membersMapFlow = MutableStateFlow<Map<String, List<OrgMember>>>(emptyMap())
+    private val invitesMapFlow = MutableStateFlow<Map<String, OrgInvite>>(emptyMap())
+    private val userMembershipsFlow = MutableStateFlow<List<OrgMembershipSummary>>(emptyList())
+
     init {
-        populateInitialDemoData("Demo 研究员 (demo)")
+        populateInitialDemoData(initialDisplayName, initialAccount)
     }
 
     private fun nextId(prefix: String): String =
@@ -73,13 +99,13 @@ class DemoLimsRepository : LimsDataSource {
         summary: String,
         reason: String,
         operatorName: String,
-        operatorId: String = "demo_local_user",
+        operatorId: String = profileFlow.value?.userId ?: "demo_local_user",
         signatureMeaning: String = "",
         signedByUsername: String = "",
         beforeData: String = "",
         afterData: String = "",
     ) {
-        val resolvedOpId = operatorId.ifBlank { "demo_local_user" }
+        val resolvedOpId = operatorId.ifBlank { profileFlow.value?.userId ?: "demo_local_user" }
         val now = Timestamp.now()
         val hasSignature = signedByUsername.isNotBlank() || action == AuditAction.E_SIGN || signatureMeaning.isNotBlank()
         val log = AuditLog(
@@ -104,7 +130,10 @@ class DemoLimsRepository : LimsDataSource {
         auditLogsFlow.update { listOf(log) + it }
     }
 
-    private fun populateInitialDemoData(operatorName: String) {
+    private fun populateInitialDemoData(
+        operatorName: String,
+        registeredAccount: LocalRegisteredAccount? = null,
+    ) {
         val now = Timestamp.now()
         val toxStudyId = "demo_study_tox_001"
         val pkStudyId = "demo_study_pk_008"
@@ -385,6 +414,259 @@ class DemoLimsRepository : LimsDataSource {
             ),
         )
 
+        // Seed multi-tenant Commercial Organizations & Built-in Role Seats
+        val demoOrgId = "org_demo_glp"
+        val demoInviteCode = "PRECLIN-2026"
+        val demoOwnerId = if (registeredAccount == null) "demo_local_user" else "demo_org_admin"
+        val demoOrg = Organization(
+            id = demoOrgId,
+            orgCode = "GLP-CRO-01",
+            name = "PreClin GLP Labs",
+            planTier = OrgPlanTier.PRO_GLP.code,
+            ownerUid = demoOwnerId,
+            ownerName = if (registeredAccount == null) operatorName else "Dr. Elena Wang",
+            inviteCode = demoInviteCode,
+            status = OrgStatus.ACTIVE.code,
+            memberCount = 4L,
+            createdAt = now,
+            updatedAt = now,
+        )
+        val demoMembers = mutableListOf(
+            OrgMember(
+                id = demoOwnerId,
+                orgId = demoOrgId,
+                orgName = demoOrg.name,
+                userId = demoOwnerId,
+                displayName = demoOrg.ownerName,
+                email = if (registeredAccount == null) "demo@preclin-lims.local" else "owner@preclin-glp.org",
+                role = OrgRole.ORG_OWNER.code,
+                department = "非临床毒理与安全评价中心",
+                status = OrgMemberStatus.ACTIVE.code,
+                invitedByUid = demoOwnerId,
+                inviteCode = demoInviteCode,
+                createdAt = now,
+                updatedAt = now,
+            ),
+            OrgMember(
+                id = "demo_member_sd",
+                orgId = demoOrgId,
+                orgName = demoOrg.name,
+                userId = "demo_member_sd",
+                displayName = "Dr. Lin (Study Director)",
+                email = "lin.sd@preclin-glp.org",
+                role = OrgRole.STUDY_DIRECTOR.code,
+                department = "毒理专题部",
+                status = OrgMemberStatus.ACTIVE.code,
+                invitedByUid = demoOwnerId,
+                inviteCode = demoInviteCode,
+                createdAt = now,
+                updatedAt = now,
+            ),
+            OrgMember(
+                id = "demo_member_qa",
+                orgId = demoOrgId,
+                orgName = demoOrg.name,
+                userId = "demo_member_qa",
+                displayName = "QA Chen (Compliance)",
+                email = "qa.chen@preclin-glp.org",
+                role = OrgRole.QA_AUDITOR.code,
+                department = "质量保证部 (QAU)",
+                status = OrgMemberStatus.ACTIVE.code,
+                invitedByUid = demoOwnerId,
+                inviteCode = demoInviteCode,
+                createdAt = now,
+                updatedAt = now,
+            ),
+            OrgMember(
+                id = "demo_member_tech",
+                orgId = demoOrgId,
+                orgName = demoOrg.name,
+                userId = "demo_member_tech",
+                displayName = "Tech Zhang (Vivarium)",
+                email = "zhang.inlife@preclin-glp.org",
+                role = OrgRole.VIVARIUM_TECH.code,
+                department = "SPF 实验动物中心",
+                status = OrgMemberStatus.ACTIVE.code,
+                invitedByUid = demoOwnerId,
+                inviteCode = demoInviteCode,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        val demoInvite = OrgInvite(
+            id = demoInviteCode,
+            inviteCode = demoInviteCode,
+            orgId = demoOrgId,
+            orgName = demoOrg.name,
+            orgCode = demoOrg.orgCode,
+            planTier = demoOrg.planTier,
+            defaultRole = OrgRole.RESEARCHER.code,
+            createdByUid = demoOwnerId,
+            active = true,
+            createdAt = now,
+            updatedAt = now,
+        )
+
+        val orgsMap = mutableMapOf(demoOrgId to demoOrg)
+        val membersMap = mutableMapOf(demoOrgId to demoMembers.toList())
+        val invitesMap = mutableMapOf(demoInviteCode to demoInvite)
+        val membershipsList = mutableListOf<OrgMembershipSummary>()
+
+        if (registeredAccount == null) {
+            membershipsList.add(
+                OrgMembershipSummary(
+                    id = demoOrgId,
+                    orgId = demoOrgId,
+                    orgCode = demoOrg.orgCode,
+                    orgName = demoOrg.name,
+                    planTier = demoOrg.planTier,
+                    role = OrgRole.ORG_OWNER.code,
+                    status = OrgMemberStatus.ACTIVE.code,
+                    inviteCode = demoInviteCode,
+                    joinedAt = now,
+                    updatedAt = now,
+                )
+            )
+        } else if (registeredAccount.joinInviteCode.isNotBlank()) {
+            val joinCode = registeredAccount.joinInviteCode.trim().uppercase()
+            val matchedInvite = invitesMap[joinCode]
+            val targetOrgId = matchedInvite?.orgId ?: "org_joined_${joinCode.lowercase()}"
+            val targetOrgName = matchedInvite?.orgName ?: "Partner Lab ($joinCode)"
+            val targetOrgCode = matchedInvite?.orgCode ?: joinCode.take(12)
+            val targetPlan = matchedInvite?.planTier ?: OrgPlanTier.PRO_GLP.code
+            val targetRole = matchedInvite?.parsedRole ?: OrgRole.RESEARCHER
+
+            val existingOrg = orgsMap[targetOrgId] ?: Organization(
+                id = targetOrgId,
+                orgCode = targetOrgCode,
+                name = targetOrgName,
+                planTier = targetPlan,
+                ownerUid = "org_partner_owner",
+                ownerName = "Lab Administrator",
+                inviteCode = joinCode,
+                status = OrgStatus.ACTIVE.code,
+                memberCount = 1L,
+                createdAt = now,
+                updatedAt = now,
+            )
+            val joinedMember = OrgMember(
+                id = registeredAccount.userId,
+                orgId = targetOrgId,
+                orgName = targetOrgName,
+                userId = registeredAccount.userId,
+                displayName = registeredAccount.displayName,
+                email = registeredAccount.email,
+                role = targetRole.code,
+                department = registeredAccount.department,
+                status = OrgMemberStatus.ACTIVE.code,
+                invitedByUid = existingOrg.ownerUid,
+                inviteCode = joinCode,
+                createdAt = now,
+                updatedAt = now,
+            )
+            val curMembers = membersMap[targetOrgId].orEmpty() + joinedMember
+            orgsMap[targetOrgId] = existingOrg.copy(memberCount = curMembers.size.toLong())
+            membersMap[targetOrgId] = curMembers
+            membershipsList.add(
+                OrgMembershipSummary(
+                    id = targetOrgId,
+                    orgId = targetOrgId,
+                    orgCode = targetOrgCode,
+                    orgName = targetOrgName,
+                    planTier = targetPlan,
+                    role = targetRole.code,
+                    status = OrgMemberStatus.ACTIVE.code,
+                    inviteCode = joinCode,
+                    joinedAt = now,
+                    updatedAt = now,
+                )
+            )
+            profileFlow.update {
+                it?.copy(
+                    activeOrgId = targetOrgId,
+                    activeOrgName = targetOrgName,
+                    activeOrgRole = targetRole.code,
+                )
+            }
+        } else {
+            val customOrgId = "org_${registeredAccount.userId}"
+            val customCode = OrgCodeHelper.normalizeOrgCode(registeredAccount.defaultOrgCode.ifBlank { registeredAccount.defaultOrgName })
+            val customName = registeredAccount.defaultOrgName.trim().ifBlank { "${registeredAccount.displayName} Lab" }
+            val customTier = OrgPlanTier.fromRaw(registeredAccount.defaultPlanTier)
+            val customInvite = OrgCodeHelper.generateInviteCode(customCode)
+            val customOrg = Organization(
+                id = customOrgId,
+                orgCode = customCode,
+                name = customName,
+                planTier = customTier.code,
+                ownerUid = registeredAccount.userId,
+                ownerName = registeredAccount.displayName,
+                inviteCode = customInvite,
+                status = OrgStatus.ACTIVE.code,
+                memberCount = 1L,
+                createdAt = now,
+                updatedAt = now,
+            )
+            orgsMap[customOrgId] = customOrg
+            membersMap[customOrgId] = listOf(
+                OrgMember(
+                    id = registeredAccount.userId,
+                    orgId = customOrgId,
+                    orgName = customName,
+                    userId = registeredAccount.userId,
+                    displayName = registeredAccount.displayName,
+                    email = registeredAccount.email,
+                    role = OrgRole.ORG_OWNER.code,
+                    department = registeredAccount.department,
+                    status = OrgMemberStatus.ACTIVE.code,
+                    invitedByUid = registeredAccount.userId,
+                    inviteCode = customInvite,
+                    createdAt = now,
+                    updatedAt = now,
+                )
+            )
+            invitesMap[customInvite] = OrgInvite(
+                id = customInvite,
+                inviteCode = customInvite,
+                orgId = customOrgId,
+                orgName = customName,
+                orgCode = customCode,
+                planTier = customTier.code,
+                defaultRole = OrgRole.RESEARCHER.code,
+                createdByUid = registeredAccount.userId,
+                active = true,
+                createdAt = now,
+                updatedAt = now,
+            )
+            membershipsList.add(
+                OrgMembershipSummary(
+                    id = customOrgId,
+                    orgId = customOrgId,
+                    orgCode = customCode,
+                    orgName = customName,
+                    planTier = customTier.code,
+                    role = OrgRole.ORG_OWNER.code,
+                    status = OrgMemberStatus.ACTIVE.code,
+                    inviteCode = customInvite,
+                    joinedAt = now,
+                    updatedAt = now,
+                )
+            )
+            profileFlow.update {
+                it?.copy(
+                    activeOrgId = customOrgId,
+                    activeOrgName = customName,
+                    activeOrgRole = OrgRole.ORG_OWNER.code,
+                )
+            }
+        }
+
+        orgsMapFlow.value = orgsMap
+        membersMapFlow.value = membersMap
+        invitesMapFlow.value = invitesMap
+        userMembershipsFlow.value = membershipsList
+
+        val activeUserId = profileFlow.value?.userId ?: "demo_local_user"
         auditLogsFlow.value = listOf(
             AuditLog(
                 id = nextId("log"),
@@ -393,11 +675,11 @@ class DemoLimsRepository : LimsDataSource {
                 entityType = "Study",
                 entityId = toxStudyId,
                 entityLabel = toxCode,
-                summary = "加载 Demo 标准 GLP 毒理示范专题 ($toxCode) 及 8 只受试动物数据集",
-                reason = "Demo 演示模式初始化",
+                summary = "加载标准 GLP 毒理示范专题 ($toxCode) 及 8 只受试动物数据集",
+                reason = "工作区初始化",
                 operatorName = operatorName,
-                operatorUid = "demo_local_user",
-                operatorId = "demo_local_user",
+                operatorUid = activeUserId,
+                operatorId = activeUserId,
                 signatureMeaning = "",
                 beforeData = "(空工作区)",
                 afterData = "$toxCode | 9 Animals | 11 ClinPath Samples",
@@ -413,6 +695,13 @@ class DemoLimsRepository : LimsDataSource {
     override fun observeClinPathSamples(userId: String): Flow<List<ClinPathSample>> = clinPathFlow
     override fun observeTestArticles(userId: String): Flow<List<TestArticle>> = testArticlesFlow
     override fun observeAuditLogs(userId: String): Flow<List<AuditLog>> = auditLogsFlow
+    override fun observeUserOrgMemberships(userId: String): Flow<List<OrgMembershipSummary>> = userMembershipsFlow
+    override fun observeOrganization(orgId: String): Flow<Organization?> =
+        orgsMapFlow.map { it[orgId.trim()] }
+    override fun observeOrgMembers(orgId: String): Flow<List<OrgMember>> =
+        membersMapFlow.map { map ->
+            map[orgId.trim()].orEmpty().sortedWith(compareBy<OrgMember> { it.parsedRole.ordinal }.thenBy { it.displayName })
+        }
 
     override suspend fun ensureUserProfile(userId: String, displayName: String, email: String): Result<Unit> {
         if (userId != "demo_local_user" && profileFlow.value?.userId != userId) {
@@ -463,6 +752,411 @@ class DemoLimsRepository : LimsDataSource {
             )
         }
         return Result.success(Unit)
+    }
+
+    override suspend fun createOrganization(
+        userId: String,
+        displayName: String,
+        email: String,
+        department: String,
+        orgName: String,
+        orgCode: String,
+        planTier: OrgPlanTier,
+        operatorName: String,
+    ): Result<Organization> {
+        val cleanName = orgName.trim().take(80)
+        if (cleanName.length < 2) {
+            return Result.failure(IllegalArgumentException("组织名称长度至少 2 个字符"))
+        }
+        val normalizedCode = OrgCodeHelper.normalizeOrgCode(orgCode)
+        val inviteCode = OrgCodeHelper.generateInviteCode(normalizedCode)
+        val orgId = nextId("org")
+        val now = Timestamp.now()
+        val ownerName = displayName.trim().take(60).ifBlank { operatorName.ifBlank { "Owner" } }
+        val newOrg = Organization(
+            id = orgId,
+            orgCode = normalizedCode,
+            name = cleanName,
+            planTier = planTier.code,
+            ownerUid = userId,
+            ownerName = ownerName,
+            inviteCode = inviteCode,
+            status = OrgStatus.ACTIVE.code,
+            memberCount = 1L,
+            createdAt = now,
+            updatedAt = now,
+        )
+        val ownerMember = OrgMember(
+            id = userId,
+            orgId = orgId,
+            orgName = cleanName,
+            userId = userId,
+            displayName = ownerName,
+            email = email.trim().take(120),
+            role = OrgRole.ORG_OWNER.code,
+            department = department.trim().take(60).ifBlank { "非临床安全评价中心" },
+            status = OrgMemberStatus.ACTIVE.code,
+            invitedByUid = userId,
+            inviteCode = inviteCode,
+            createdAt = now,
+            updatedAt = now,
+        )
+        val invite = OrgInvite(
+            id = inviteCode,
+            inviteCode = inviteCode,
+            orgId = orgId,
+            orgName = cleanName,
+            orgCode = normalizedCode,
+            planTier = planTier.code,
+            defaultRole = OrgRole.RESEARCHER.code,
+            createdByUid = userId,
+            active = true,
+            createdAt = now,
+            updatedAt = now,
+        )
+        val summary = OrgMembershipSummary(
+            id = orgId,
+            orgId = orgId,
+            orgCode = normalizedCode,
+            orgName = cleanName,
+            planTier = planTier.code,
+            role = OrgRole.ORG_OWNER.code,
+            status = OrgMemberStatus.ACTIVE.code,
+            inviteCode = inviteCode,
+            joinedAt = now,
+            updatedAt = now,
+        )
+
+        orgsMapFlow.update { it + (orgId to newOrg) }
+        membersMapFlow.update { it + (orgId to listOf(ownerMember)) }
+        invitesMapFlow.update { it + (inviteCode to invite) }
+        userMembershipsFlow.update { listOf(summary) + it }
+        profileFlow.update {
+            it?.copy(
+                activeOrgId = orgId,
+                activeOrgName = cleanName,
+                activeOrgRole = OrgRole.ORG_OWNER.code,
+                accountTier = "COMMERCIAL",
+                updatedAt = now,
+            )
+        }
+        appendAudit(
+            category = AuditCategory.ORGANIZATION,
+            action = AuditAction.CREATE,
+            entityType = "Organization",
+            entityId = orgId,
+            entityLabel = "$cleanName ($normalizedCode)",
+            summary = "创建商业组织机构《$cleanName》($normalizedCode · ${planTier.labelZh})",
+            reason = "商业组织初始化",
+            operatorName = operatorName,
+            operatorId = userId,
+            beforeData = "(无)",
+            afterData = "orgId=$orgId, code=$normalizedCode, plan=${planTier.code}, invite=$inviteCode",
+        )
+        return Result.success(newOrg)
+    }
+
+    override suspend fun joinOrganizationByInvite(
+        userId: String,
+        displayName: String,
+        email: String,
+        department: String,
+        inviteCode: String,
+        operatorName: String,
+    ): Result<Organization> {
+        val cleanCode = inviteCode.trim().uppercase()
+        if (cleanCode.length < 4) {
+            return Result.failure(IllegalArgumentException("邀请码至少 4 位字符"))
+        }
+        val invite = invitesMapFlow.value[cleanCode]
+            ?: return Result.failure(IllegalArgumentException("未找到有效邀请码 $cleanCode (示例默认邀请码: PRECLIN-2026)"))
+        if (!invite.active) {
+            return Result.failure(IllegalStateException("邀请码 $cleanCode 已失效"))
+        }
+        val orgId = invite.orgId
+        val org = orgsMapFlow.value[orgId]
+            ?: return Result.failure(IllegalStateException("目标组织不存在"))
+        val now = Timestamp.now()
+        val assignedRole = invite.parsedRole
+        val member = OrgMember(
+            id = userId,
+            orgId = orgId,
+            orgName = org.name,
+            userId = userId,
+            displayName = displayName.trim().ifBlank { operatorName },
+            email = email.trim(),
+            role = assignedRole.code,
+            department = department.trim().ifBlank { "非临床安全评价中心" },
+            status = OrgMemberStatus.ACTIVE.code,
+            invitedByUid = invite.createdByUid,
+            inviteCode = cleanCode,
+            createdAt = now,
+            updatedAt = now,
+        )
+        val existingList = membersMapFlow.value[orgId].orEmpty()
+        val updatedMembers = if (existingList.any { it.userId == userId }) {
+            existingList.map { if (it.userId == userId) member else it }
+        } else {
+            existingList + member
+        }
+        val updatedOrg = org.copy(memberCount = updatedMembers.size.toLong(), updatedAt = now)
+        orgsMapFlow.update { it + (orgId to updatedOrg) }
+        membersMapFlow.update { it + (orgId to updatedMembers) }
+        val summary = OrgMembershipSummary(
+            id = orgId,
+            orgId = orgId,
+            orgCode = org.orgCode,
+            orgName = org.name,
+            planTier = org.planTier,
+            role = assignedRole.code,
+            status = OrgMemberStatus.ACTIVE.code,
+            inviteCode = cleanCode,
+            joinedAt = now,
+            updatedAt = now,
+        )
+        userMembershipsFlow.update { list -> listOf(summary) + list.filterNot { it.orgId == orgId } }
+        profileFlow.update {
+            it?.copy(
+                activeOrgId = orgId,
+                activeOrgName = org.name,
+                activeOrgRole = assignedRole.code,
+                updatedAt = now,
+            )
+        }
+        appendAudit(
+            category = AuditCategory.ORGANIZATION,
+            action = AuditAction.CREATE,
+            entityType = "OrgMember",
+            entityId = userId,
+            entityLabel = "${org.name} (${assignedRole.labelZh})",
+            summary = "使用邀请码 $cleanCode 加入组织《${org.name}》，初始角色：${assignedRole.labelZh}",
+            reason = "团队邀请入驻",
+            operatorName = operatorName,
+            operatorId = userId,
+            beforeData = "(未加入)",
+            afterData = "orgId=$orgId, role=${assignedRole.code}",
+        )
+        return Result.success(updatedOrg)
+    }
+
+    override suspend fun switchActiveOrganization(
+        userId: String,
+        orgId: String,
+        operatorName: String,
+    ): Result<Unit> {
+        val org = orgsMapFlow.value[orgId.trim()]
+            ?: return Result.failure(IllegalStateException("未找到该组织机构"))
+        val memberRole = membersMapFlow.value[org.id].orEmpty()
+            .firstOrNull { it.userId == userId || it.id == userId }?.parsedRole
+            ?: userMembershipsFlow.value.firstOrNull { it.orgId == org.id }?.parsedRole
+            ?: OrgRole.RESEARCHER
+        profileFlow.update {
+            it?.copy(
+                activeOrgId = org.id,
+                activeOrgName = org.name,
+                activeOrgRole = memberRole.code,
+                updatedAt = Timestamp.now(),
+            )
+        }
+        appendAudit(
+            category = AuditCategory.ORGANIZATION,
+            action = AuditAction.STATUS_CHANGE,
+            entityType = "LabProfile",
+            entityId = userId,
+            entityLabel = org.name,
+            summary = "切换活动组织工作区至《${org.name}》(当前角色：${memberRole.labelZh})",
+            reason = "多租户组织切换",
+            operatorName = operatorName,
+            operatorId = userId,
+            beforeData = "(切换前组织)",
+            afterData = "activeOrgId=${org.id}, role=${memberRole.code}",
+        )
+        return Result.success(Unit)
+    }
+
+    override suspend fun addOrInviteOrgMember(
+        userId: String,
+        orgId: String,
+        memberUserId: String,
+        displayName: String,
+        email: String,
+        role: OrgRole,
+        department: String,
+        operatorName: String,
+    ): Result<String> {
+        val org = orgsMapFlow.value[orgId.trim()]
+            ?: return Result.failure(IllegalStateException("组织不存在"))
+        val cleanName = displayName.trim().take(60)
+        if (cleanName.isEmpty()) {
+            return Result.failure(IllegalArgumentException("成员姓名不能为空"))
+        }
+        val memberKey = memberUserId.trim().ifBlank { nextId("member") }.replace("/", "_")
+        val now = Timestamp.now()
+        val member = OrgMember(
+            id = memberKey,
+            orgId = org.id,
+            orgName = org.name,
+            userId = memberKey,
+            displayName = cleanName,
+            email = email.trim(),
+            role = role.code,
+            department = department.trim().ifBlank { "非临床安全评价中心" },
+            status = OrgMemberStatus.ACTIVE.code,
+            invitedByUid = userId,
+            inviteCode = org.inviteCode,
+            createdAt = now,
+            updatedAt = now,
+        )
+        val updatedMembers = membersMapFlow.value[org.id].orEmpty() + member
+        membersMapFlow.update { it + (org.id to updatedMembers) }
+        orgsMapFlow.update { it + (org.id to org.copy(memberCount = updatedMembers.size.toLong(), updatedAt = now)) }
+        appendAudit(
+            category = AuditCategory.ORGANIZATION,
+            action = AuditAction.CREATE,
+            entityType = "OrgMember",
+            entityId = memberKey,
+            entityLabel = "$cleanName (${role.labelZh})",
+            summary = "向组织《${org.name}》添加成员 $cleanName，分配内置角色：${role.labelZh}",
+            reason = "组织成员与角色席位管理",
+            operatorName = operatorName,
+            operatorId = userId,
+            beforeData = "(空席位)",
+            afterData = "member=$cleanName, role=${role.code}",
+        )
+        return Result.success(memberKey)
+    }
+
+    override suspend fun updateOrgMemberRoleAndStatus(
+        userId: String,
+        orgId: String,
+        memberId: String,
+        newRole: OrgRole,
+        newStatus: OrgMemberStatus,
+        newDepartment: String,
+        operatorName: String,
+    ): Result<Unit> {
+        val currentList = membersMapFlow.value[orgId.trim()].orEmpty()
+        val existing = currentList.firstOrNull { it.id == memberId }
+            ?: return Result.failure(IllegalStateException("未找到目标组织成员"))
+        val now = Timestamp.now()
+        val cleanDept = newDepartment.trim().ifBlank { existing.department }
+        val updatedList = currentList.map { m ->
+            if (m.id == memberId) {
+                m.copy(
+                    role = newRole.code,
+                    status = newStatus.code,
+                    department = cleanDept,
+                    updatedAt = now,
+                )
+            } else m
+        }
+        membersMapFlow.update { it + (orgId.trim() to updatedList) }
+        if (memberId == userId || existing.userId == userId) {
+            profileFlow.update {
+                if (it?.activeOrgId == orgId) it.copy(activeOrgRole = newRole.code, updatedAt = now) else it
+            }
+            userMembershipsFlow.update { list ->
+                list.map { if (it.orgId == orgId) it.copy(role = newRole.code, status = newStatus.code, updatedAt = now) else it }
+            }
+        }
+        appendAudit(
+            category = AuditCategory.ORGANIZATION,
+            action = AuditAction.UPDATE,
+            entityType = "OrgMember",
+            entityId = memberId,
+            entityLabel = existing.displayName,
+            summary = "调整成员 ${existing.displayName} 组织角色：${existing.parsedRole.labelZh} -> ${newRole.labelZh} (${newStatus.code})",
+            reason = "组织角色与席位状态变更",
+            operatorName = operatorName,
+            operatorId = userId,
+            beforeData = "role=${existing.role}, status=${existing.status}",
+            afterData = "role=${newRole.code}, status=${newStatus.code}",
+        )
+        return Result.success(Unit)
+    }
+
+    override suspend fun removeOrgMember(
+        userId: String,
+        orgId: String,
+        memberId: String,
+        operatorName: String,
+    ): Result<Unit> {
+        val org = orgsMapFlow.value[orgId.trim()]
+            ?: return Result.failure(IllegalStateException("组织不存在"))
+        if (memberId == org.ownerUid) {
+            return Result.failure(IllegalStateException("不可移出组织创建者 (Organization Owner)"))
+        }
+        val currentList = membersMapFlow.value[org.id].orEmpty()
+        val target = currentList.firstOrNull { it.id == memberId }
+            ?: return Result.failure(IllegalStateException("成员不存在"))
+        val updatedList = currentList.filterNot { it.id == memberId }
+        val now = Timestamp.now()
+        membersMapFlow.update { it + (org.id to updatedList) }
+        orgsMapFlow.update { it + (org.id to org.copy(memberCount = updatedList.size.toLong().coerceAtLeast(1L), updatedAt = now)) }
+        appendAudit(
+            category = AuditCategory.ORGANIZATION,
+            action = AuditAction.DELETE,
+            entityType = "OrgMember",
+            entityId = memberId,
+            entityLabel = target.displayName,
+            summary = "从组织《${org.name}》移出成员 ${target.displayName} (${target.role})",
+            reason = "成员席位回收",
+            operatorName = operatorName,
+            operatorId = userId,
+            beforeData = "member=${target.displayName}, role=${target.role}",
+            afterData = "(已移出)",
+        )
+        return Result.success(Unit)
+    }
+
+    override suspend fun rotateOrgInviteCode(
+        userId: String,
+        orgId: String,
+        defaultRole: OrgRole,
+        operatorName: String,
+    ): Result<String> {
+        val org = orgsMapFlow.value[orgId.trim()]
+            ?: return Result.failure(IllegalStateException("组织不存在"))
+        val oldCode = org.inviteCode
+        val newCode = OrgCodeHelper.generateInviteCode(org.orgCode)
+        val now = Timestamp.now()
+        val newInvite = OrgInvite(
+            id = newCode,
+            inviteCode = newCode,
+            orgId = org.id,
+            orgName = org.name,
+            orgCode = org.orgCode,
+            planTier = org.planTier,
+            defaultRole = defaultRole.code,
+            createdByUid = userId,
+            active = true,
+            createdAt = now,
+            updatedAt = now,
+        )
+        invitesMapFlow.update { map ->
+            val updated = map.toMutableMap()
+            updated[oldCode]?.let { updated[oldCode] = it.copy(active = false, updatedAt = now) }
+            updated[newCode] = newInvite
+            updated
+        }
+        orgsMapFlow.update { it + (org.id to org.copy(inviteCode = newCode, updatedAt = now)) }
+        userMembershipsFlow.update { list ->
+            list.map { if (it.orgId == org.id) it.copy(inviteCode = newCode, updatedAt = now) else it }
+        }
+        appendAudit(
+            category = AuditCategory.ORGANIZATION,
+            action = AuditAction.UPDATE,
+            entityType = "OrgInvite",
+            entityId = newCode,
+            entityLabel = "${org.name} ($newCode)",
+            summary = "轮换组织《${org.name}》邀请码：$oldCode -> $newCode (默认角色：${defaultRole.labelZh})",
+            reason = "邀请码安全轮换",
+            operatorName = operatorName,
+            operatorId = userId,
+            beforeData = "inviteCode=$oldCode",
+            afterData = "inviteCode=$newCode, defaultRole=${defaultRole.code}",
+        )
+        return Result.success(newCode)
     }
 
     override suspend fun createStudy(userId: String, study: Study, operatorName: String): Result<String> {
@@ -949,6 +1643,11 @@ class DemoLimsRepository : LimsDataSource {
                     append("，剩料 ${record.foodRemainingG}g")
                 }
                 if (record.bodyTempC > 0.0) append("，体温 ${record.bodyTempC}°C")
+                if (record.obsFinding.isNotBlank() || record.parsedSeverity != ObsSeverity.NONE) {
+                    val catPrefix = if (record.obsCategory.isNotBlank()) "[${record.obsCategory}] " else ""
+                    val findingText = record.obsFinding.ifBlank { record.parsedSeverity.labelZh }
+                    append("，症状 $catPrefix$findingText (${record.parsedSeverity.labelZh})")
+                }
             }
             InLifeRecordType.CLINICAL_OBS -> "Day ${record.studyDay} 临床观察 [${record.obsCategory}] ${record.obsFinding} (${record.parsedSeverity.labelZh})"
             InLifeRecordType.DOSING -> "Day ${record.studyDay} 给药核对 ${record.doseTargetMgKg}mg/kg (${record.doseVolumeMl}mL ${record.doseRoute})"

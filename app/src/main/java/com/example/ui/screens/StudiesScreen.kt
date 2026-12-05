@@ -73,6 +73,7 @@ import com.example.data.model.InLifeRecord
 import com.example.data.model.Study
 import com.example.data.model.StudyStatus
 import com.example.data.model.StudyType
+import com.example.ui.adaptive.LocalAdaptiveSpec
 import com.example.ui.components.BodyWeightTrendChart
 import com.example.ui.components.ESignDialog
 import com.example.ui.components.EmptyStateView
@@ -98,6 +99,7 @@ fun StudiesScreen(
     onOpenAnimalEntry: (String?) -> Unit,
 ) {
     val strings = LocalStrings.current
+    val spec = LocalAdaptiveSpec.current
     var searchQuery by remember { mutableStateOf("") }
     var filterType by remember { mutableStateOf<StudyType?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -119,7 +121,7 @@ fun StudiesScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
+            contentPadding = PaddingValues(start = spec.horizontalPadding, end = spec.horizontalPadding, top = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -230,62 +232,40 @@ fun StudiesScreen(
                             )
                         }
                     } else {
-                        items(filtered, key = { it.id }) { study ->
-                            val enrolled = animals.count { it.studyId == study.id }
-                            Card(
-                                shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenStudyDetail(study.id) }
-                                    .testTag("study_card_${study.studyCode}"),
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = study.studyCode,
-                                            style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                        StudyStatusBadge(status = study.parsedStatus, qaSigned = study.qaSigned)
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = study.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        StatusPill(
-                                            label = strings.glpStatus(study.parsedGlp),
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        )
-                                        StatusPill(
-                                            label = "${study.species} · ${study.durationDays}${strings.daysUnit}",
-                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        StatusPill(
-                                            label = String.format(Locale.US, strings.studyChipsAnimalsCohortsFmt, enrolled, study.doseGroupLabels.size),
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        val gridCols = spec.studyGridColumns
+                        if (gridCols <= 1) {
+                            items(filtered, key = { it.id }) { study ->
+                                val enrolled = animals.count { it.studyId == study.id }
+                                StudySummaryCard(
+                                    study = study,
+                                    enrolled = enrolled,
+                                    onClick = { onOpenStudyDetail(study.id) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("study_card_${study.studyCode}"),
+                                )
+                            }
+                        } else {
+                            val chunked = filtered.chunked(gridCols)
+                            items(chunked, key = { row -> row.joinToString("_") { it.id } }) { rowStudies ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    rowStudies.forEach { study ->
+                                        val enrolled = animals.count { it.studyId == study.id }
+                                        StudySummaryCard(
+                                            study = study,
+                                            enrolled = enrolled,
+                                            onClick = { onOpenStudyDetail(study.id) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("study_card_${study.studyCode}"),
                                         )
                                     }
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        text = String.format(Locale.US, strings.studySdStartFmt, study.studyDirector, study.startDate),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    repeat(gridCols - rowStudies.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
@@ -319,6 +299,72 @@ fun StudiesScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StudySummaryCard(
+    study: Study,
+    enrolled: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalStrings.current
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = study.studyCode,
+                    style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                StudyStatusBadge(status = study.parsedStatus, qaSigned = study.qaSigned)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = study.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StatusPill(
+                    label = strings.glpStatus(study.parsedGlp),
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                StatusPill(
+                    label = "${study.species} · ${study.durationDays}${strings.daysUnit}",
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                StatusPill(
+                    label = String.format(Locale.US, strings.studyChipsAnimalsCohortsFmt, enrolled, study.doseGroupLabels.size),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = String.format(Locale.US, strings.studySdStartFmt, study.studyDirector, study.startDate),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun StudyDetailScreen(
@@ -340,6 +386,7 @@ fun StudyDetailScreen(
 ) {
     BackHandler { onBack() }
     val strings = LocalStrings.current
+    val spec = LocalAdaptiveSpec.current
 
     val studyAnimals = remember(animals, study.id) { animals.filter { it.studyId == study.id } }
     val studyInLife = remember(inLifeRecords, study.id) { inLifeRecords.filter { it.studyId == study.id } }
@@ -380,7 +427,7 @@ fun StudyDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(spec.horizontalPadding),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Study Metadata & Lifecycle Control Card

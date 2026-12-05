@@ -22,6 +22,15 @@ import com.example.data.model.InLifeRecord
 import com.example.data.model.InLifeRecordType
 import com.example.data.model.LabProfile
 import com.example.data.model.ObsSeverity
+import com.example.data.model.OrgCodeHelper
+import com.example.data.model.OrgInvite
+import com.example.data.model.OrgMember
+import com.example.data.model.OrgMemberStatus
+import com.example.data.model.OrgMembershipSummary
+import com.example.data.model.OrgPlanTier
+import com.example.data.model.OrgRole
+import com.example.data.model.OrgStatus
+import com.example.data.model.Organization
 import com.example.data.model.Study
 import com.example.data.model.StudyStatus
 import com.example.data.model.StudyType
@@ -40,6 +49,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
@@ -294,6 +304,713 @@ class LimsRepository(
                         ),
                     )
                     Unit
+                },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override fun observeUserOrgMemberships(userId: String): Flow<List<OrgMembershipSummary>> =
+        observeUserCollection(userId, "orgMemberships") { list ->
+            list.sortedByDescending { it.joinedAt ?: Timestamp(0, 0) }
+        }
+
+    override fun observeOrganization(orgId: String): Flow<Organization?> {
+        val cleanOrgId = orgId.trim()
+        if (cleanOrgId.isEmpty()) return flowOf(null)
+        val path = "organizations/$cleanOrgId"
+        return db.collection("organizations").document(cleanOrgId)
+            .snapshots()
+            .map { snapshot ->
+                if (snapshot.exists()) {
+                    snapshot.toObject(
+                        Organization::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )
+                } else null
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                if (firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    emit(null)
+                } else {
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    }
+                    throw error
+                }
+            }
+    }
+
+    override fun observeOrgMembers(orgId: String): Flow<List<OrgMember>> {
+        val cleanOrgId = orgId.trim()
+        if (cleanOrgId.isEmpty()) return flowOf(emptyList())
+        val path = "organizations/$cleanOrgId/members"
+        return db.collection("organizations").document(cleanOrgId)
+            .collection("members")
+            .snapshots()
+            .map { snapshot ->
+                val members = snapshot.toObjects(
+                    OrgMember::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                )
+                members.sortedWith(compareBy<OrgMember> { it.parsedRole.ordinal }.thenBy { it.displayName })
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                if (firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    emit(emptyList())
+                } else {
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+            }
+    }
+
+    override suspend fun createOrganization(
+        userId: String,
+        displayName: String,
+        email: String,
+        department: String,
+        orgName: String,
+        orgCode: String,
+        planTier: OrgPlanTier,
+        operatorName: String,
+    ): Result<Organization> {
+        var path = "organizations"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            val cleanOrgName = orgName.trim().take(80)
+            require(cleanOrgName.length in 2..80) { "组织名称长度需在 2-80 字符之间" }
+            val normalizedCode = OrgCodeHelper.normalizeOrgCode(orgCode)
+            val inviteCode = OrgCodeHelper.generateInviteCode(normalizedCode)
+            val cleanName = displayName.trim().take(60).ifBlank { operatorName.ifBlank { "Owner" } }
+            val cleanEmail = email.trim().take(120)
+            val cleanDept = department.trim().take(60).ifBlank { "非临床安全评价中心" }
+
+            val orgRef = db.collection("organizations").document()
+            path = orgRef.path
+            val orgId = orgRef.id
+            val orgModel = Organization(
+                id = orgId,
+                orgCode = normalizedCode,
+                name = cleanOrgName,
+                planTier = planTier.code,
+                ownerUid = uid,
+                ownerName = cleanName,
+                inviteCode = inviteCode,
+                status = OrgStatus.ACTIVE.code,
+                memberCount = 1L,
+            )
+            val ownerMember = OrgMember(
+                id = uid,
+                orgId = orgId,
+                orgName = cleanOrgName,
+                userId = uid,
+                displayName = cleanName,
+                email = cleanEmail,
+                role = OrgRole.ORG_OWNER.code,
+                department = cleanDept,
+                status = OrgMemberStatus.ACTIVE.code,
+                invitedByUid = uid,
+            )
+            val inviteModel = OrgInvite(
+                id = inviteCode,
+                inviteCode = inviteCode,
+                orgId = orgId,
+                orgName = cleanOrgName,
+                orgCode = normalizedCode,
+                planTier = planTier.code,
+                defaultRole = OrgRole.RESEARCHER.code,
+                createdByUid = uid,
+                active = true,
+            )
+            val membershipSummary = OrgMembershipSummary(
+                id = orgId,
+                orgId = orgId,
+                orgCode = normalizedCode,
+                orgName = cleanOrgName,
+                planTier = planTier.code,
+                role = OrgRole.ORG_OWNER.code,
+                status = OrgMemberStatus.ACTIVE.code,
+                inviteCode = inviteCode,
+            )
+
+            val userSnap = userDoc(uid).get().await()
+            val batchResult = auditLogManager.commitAuditedBatch(
+                expectedUserId = uid,
+                operationType = OperationType.CREATE,
+                resourcePath = path,
+                entryBuilder = {
+                    AuditModificationEntry.forMutation(
+                        category = AuditCategory.ORGANIZATION,
+                        action = AuditAction.CREATE,
+                        entityType = "Organization",
+                        entityId = orgId,
+                        entityLabel = "$cleanOrgName ($normalizedCode)",
+                        summary = "创建商业组织机构《$cleanOrgName》($normalizedCode · ${planTier.labelZh})，初始化组织管理员席位",
+                        reason = "新商业组织开户与多租户初始化",
+                        operatorName = operatorName,
+                        beforeData = "(无所属组织)",
+                        afterData = "orgId=$orgId, code=$normalizedCode, plan=${planTier.code}, role=ORG_OWNER, invite=$inviteCode",
+                    )
+                },
+                writeBuilder = { _, batch ->
+                    batch.set(orgRef, orgModel.toCreateMap())
+                    batch.set(orgRef.collection("members").document(uid), ownerMember.toCreateMap())
+                    batch.set(db.collection("orgInvites").document(inviteCode), inviteModel.toCreateMap())
+                    batch.set(userDoc(uid).collection("orgMemberships").document(orgId), membershipSummary.toCreateMap())
+                    if (userSnap.exists()) {
+                        batch.update(
+                            userDoc(uid),
+                            mapOf(
+                                "activeOrgId" to orgId,
+                                "activeOrgName" to cleanOrgName,
+                                "activeOrgRole" to OrgRole.ORG_OWNER.code,
+                                "accountTier" to "COMMERCIAL",
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    } else {
+                        val newProfile = LabProfile(
+                            userId = uid,
+                            displayName = cleanName,
+                            email = cleanEmail,
+                            roleTitle = "组织管理员 (Organization Owner)",
+                            department = cleanDept,
+                            activeOrgId = orgId,
+                            activeOrgName = cleanOrgName,
+                            activeOrgRole = OrgRole.ORG_OWNER.code,
+                        )
+                        batch.set(userDoc(uid), newProfile.toCreateMap())
+                    }
+                    orgModel
+                },
+            )
+            batchResult
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun joinOrganizationByInvite(
+        userId: String,
+        displayName: String,
+        email: String,
+        department: String,
+        inviteCode: String,
+        operatorName: String,
+    ): Result<Organization> {
+        val cleanCode = inviteCode.trim().uppercase()
+        var path = "orgInvites/$cleanCode"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            require(cleanCode.length in 4..24) { "邀请码格式无效（需 4-24 位字符）" }
+
+            val inviteSnap = db.collection("orgInvites").document(cleanCode).get().await()
+            if (!inviteSnap.exists()) {
+                return Result.failure(IllegalArgumentException("未找到邀请码 $cleanCode，请核对后重试"))
+            }
+            val invite = inviteSnap.toObject(OrgInvite::class.java)
+                ?: return Result.failure(IllegalStateException("邀请码配置解析失败"))
+            if (!invite.active) {
+                return Result.failure(IllegalStateException("邀请码 $cleanCode 已失效或已轮换"))
+            }
+
+            val orgId = invite.orgId
+            path = "organizations/$orgId"
+            val orgRef = db.collection("organizations").document(orgId)
+            val existingMemberSnap = orgRef.collection("members").document(uid).get().await()
+            val cleanName = displayName.trim().take(60).ifBlank { operatorName.ifBlank { "Member" } }
+            val cleanEmail = email.trim().take(120)
+            val cleanDept = department.trim().take(60).ifBlank { "非临床安全评价中心" }
+            val assignedRole = invite.parsedRole
+
+            val userSnap = userDoc(uid).get().await()
+            val membershipSummary = OrgMembershipSummary(
+                id = orgId,
+                orgId = orgId,
+                orgCode = invite.orgCode,
+                orgName = invite.orgName,
+                planTier = invite.planTier,
+                role = assignedRole.code,
+                status = OrgMemberStatus.ACTIVE.code,
+                inviteCode = cleanCode,
+            )
+
+            auditLogManager.commitAuditedBatch(
+                expectedUserId = uid,
+                operationType = OperationType.WRITE,
+                resourcePath = path,
+                entryBuilder = {
+                    AuditModificationEntry.forMutation(
+                        category = AuditCategory.ORGANIZATION,
+                        action = AuditAction.CREATE,
+                        entityType = "OrgMember",
+                        entityId = uid,
+                        entityLabel = "${invite.orgName} (${assignedRole.labelZh})",
+                        summary = "通过邀请码 $cleanCode 加入组织《${invite.orgName}》，初始角色：${assignedRole.labelZh}",
+                        reason = "受邀加入商业组织协作工作区",
+                        operatorName = operatorName,
+                        beforeData = "(未加入 $orgId)",
+                        afterData = "orgId=$orgId, orgName=${invite.orgName}, role=${assignedRole.code}",
+                    )
+                },
+                writeBuilder = { _, batch ->
+                    if (!existingMemberSnap.exists()) {
+                        val memberModel = OrgMember(
+                            id = uid,
+                            orgId = orgId,
+                            orgName = invite.orgName,
+                            userId = uid,
+                            displayName = cleanName,
+                            email = cleanEmail,
+                            role = assignedRole.code,
+                            department = cleanDept,
+                            status = OrgMemberStatus.ACTIVE.code,
+                            invitedByUid = invite.createdByUid,
+                            inviteCode = cleanCode,
+                        )
+                        batch.set(orgRef.collection("members").document(uid), memberModel.toCreateMap())
+                        batch.update(
+                            orgRef,
+                            mapOf(
+                                "memberCount" to FieldValue.increment(1L),
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
+                    batch.set(userDoc(uid).collection("orgMemberships").document(orgId), membershipSummary.toCreateMap())
+                    if (userSnap.exists()) {
+                        batch.update(
+                            userDoc(uid),
+                            mapOf(
+                                "activeOrgId" to orgId,
+                                "activeOrgName" to invite.orgName,
+                                "activeOrgRole" to assignedRole.code,
+                                "accountTier" to "COMMERCIAL",
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    } else {
+                        val profile = LabProfile(
+                            userId = uid,
+                            displayName = cleanName,
+                            email = cleanEmail,
+                            roleTitle = assignedRole.labelZh,
+                            department = cleanDept,
+                            activeOrgId = orgId,
+                            activeOrgName = invite.orgName,
+                            activeOrgRole = assignedRole.code,
+                        )
+                        batch.set(userDoc(uid), profile.toCreateMap())
+                    }
+                    Organization(
+                        id = orgId,
+                        orgCode = invite.orgCode,
+                        name = invite.orgName,
+                        planTier = invite.planTier,
+                        ownerUid = invite.createdByUid,
+                        inviteCode = cleanCode,
+                        status = OrgStatus.ACTIVE.code,
+                    )
+                },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun switchActiveOrganization(
+        userId: String,
+        orgId: String,
+        operatorName: String,
+    ): Result<Unit> {
+        val path = "users/$userId/orgMemberships/$orgId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            val cleanOrgId = orgId.trim()
+            require(cleanOrgId.isNotEmpty()) { "目标组织 ID 不能为空" }
+
+            val membershipSnap = userDoc(uid).collection("orgMemberships").document(cleanOrgId).get().await()
+            val summary = membershipSnap.toObject(OrgMembershipSummary::class.java)
+                ?: return Result.failure(IllegalStateException("未找到该组织的成员资格记录"))
+            val memberSnap = db.collection("organizations").document(cleanOrgId).collection("members").document(uid).get().await()
+            val member = memberSnap.toObject(OrgMember::class.java)
+            val resolvedRole = member?.parsedRole ?: summary.parsedRole
+            val resolvedOrgName = member?.orgName?.ifBlank { summary.orgName } ?: summary.orgName
+
+            auditLogManager.commitAuditedBatch(
+                expectedUserId = uid,
+                operationType = OperationType.UPDATE,
+                resourcePath = path,
+                entryBuilder = {
+                    AuditModificationEntry.forMutation(
+                        category = AuditCategory.ORGANIZATION,
+                        action = AuditAction.STATUS_CHANGE,
+                        entityType = "LabProfile",
+                        entityId = uid,
+                        entityLabel = resolvedOrgName,
+                        summary = "切换当前活动组织工作区至《$resolvedOrgName》(角色：${resolvedRole.labelZh})",
+                        reason = "多组织租户工作区切换",
+                        operatorName = operatorName,
+                        beforeData = "(切换前组织)",
+                        afterData = "activeOrgId=$cleanOrgId, orgName=$resolvedOrgName, role=${resolvedRole.code}",
+                    )
+                },
+                writeBuilder = { _, batch ->
+                    batch.update(
+                        userDoc(uid),
+                        mapOf(
+                            "activeOrgId" to cleanOrgId,
+                            "activeOrgName" to resolvedOrgName.take(80),
+                            "activeOrgRole" to resolvedRole.code,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                    batch.update(
+                        userDoc(uid).collection("orgMemberships").document(cleanOrgId),
+                        mapOf(
+                            "role" to resolvedRole.code,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                    Unit
+                },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun addOrInviteOrgMember(
+        userId: String,
+        orgId: String,
+        memberUserId: String,
+        displayName: String,
+        email: String,
+        role: OrgRole,
+        department: String,
+        operatorName: String,
+    ): Result<String> {
+        val cleanOrgId = orgId.trim()
+        val path = "organizations/$cleanOrgId/members"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            require(cleanOrgId.isNotEmpty()) { "组织 ID 不能为空" }
+            val cleanMemberName = displayName.trim().take(60)
+            require(cleanMemberName.isNotEmpty()) { "成员姓名不能为空" }
+            val cleanEmail = email.trim().take(120)
+            val memberDocId = memberUserId.trim()
+                .ifBlank { cleanEmail.lowercase().replace(Regex("[^a-z0-9._-]"), "_") }
+                .replace("/", "_")
+                .take(120)
+                .ifBlank { "seat_${System.currentTimeMillis()}" }
+            val cleanDept = department.trim().take(60).ifBlank { "非临床安全评价中心" }
+
+            val orgRef = db.collection("organizations").document(cleanOrgId)
+            val orgSnap = orgRef.get().await()
+            val org = orgSnap.toObject(Organization::class.java)
+                ?: return Result.failure(IllegalStateException("组织不存在或无权读取"))
+            val memberRef = orgRef.collection("members").document(memberDocId)
+            val existingSnap = memberRef.get().await()
+            if (existingSnap.exists()) {
+                return Result.failure(IllegalStateException("该成员或邮箱已在组织席位中"))
+            }
+
+            val memberModel = OrgMember(
+                id = memberDocId,
+                orgId = cleanOrgId,
+                orgName = org.name,
+                userId = memberDocId,
+                displayName = cleanMemberName,
+                email = cleanEmail,
+                role = role.code,
+                department = cleanDept,
+                status = OrgMemberStatus.INVITED.code,
+                invitedByUid = uid,
+                inviteCode = org.inviteCode,
+            )
+
+            auditLogManager.commitAuditedBatch(
+                expectedUserId = uid,
+                operationType = OperationType.CREATE,
+                resourcePath = memberRef.path,
+                entryBuilder = {
+                    AuditModificationEntry.forMutation(
+                        category = AuditCategory.ORGANIZATION,
+                        action = AuditAction.CREATE,
+                        entityType = "OrgMember",
+                        entityId = memberDocId,
+                        entityLabel = "$cleanMemberName (${role.labelZh})",
+                        summary = "向组织《${org.name}》添加成员 $cleanMemberName，分配内置角色：${role.labelZh}",
+                        reason = "组织成员与权限席位开通",
+                        operatorName = operatorName,
+                        beforeData = "(未加入)",
+                        afterData = "member=$cleanMemberName, email=$cleanEmail, role=${role.code}, status=INVITED",
+                    )
+                },
+                writeBuilder = { _, batch ->
+                    batch.set(memberRef, memberModel.toCreateMap())
+                    batch.update(
+                        orgRef,
+                        mapOf(
+                            "memberCount" to (org.memberCount + 1L).coerceAtLeast(1L),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                    memberDocId
+                },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateOrgMemberRoleAndStatus(
+        userId: String,
+        orgId: String,
+        memberId: String,
+        newRole: OrgRole,
+        newStatus: OrgMemberStatus,
+        newDepartment: String,
+        operatorName: String,
+    ): Result<Unit> {
+        val cleanOrgId = orgId.trim()
+        val cleanMemberId = memberId.trim()
+        val path = "organizations/$cleanOrgId/members/$cleanMemberId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            val memberRef = db.collection("organizations").document(cleanOrgId).collection("members").document(cleanMemberId)
+            val snap = memberRef.get().await()
+            val existing = snap.toObject(OrgMember::class.java)
+                ?: return Result.failure(IllegalStateException("未找到该组织成员记录"))
+            val cleanDept = newDepartment.trim().take(60).ifBlank { existing.department.ifBlank { "Preclinical Lab" } }
+
+            auditLogManager.commitAuditedBatch(
+                expectedUserId = uid,
+                operationType = OperationType.UPDATE,
+                resourcePath = path,
+                entryBuilder = {
+                    AuditModificationEntry.forMutation(
+                        category = AuditCategory.ORGANIZATION,
+                        action = AuditAction.UPDATE,
+                        entityType = "OrgMember",
+                        entityId = cleanMemberId,
+                        entityLabel = existing.displayName,
+                        summary = "调整成员 ${existing.displayName} 组织角色：${existing.parsedRole.labelZh} -> ${newRole.labelZh} (${newStatus.code})",
+                        reason = "组织管理员权限与席位状态变更",
+                        operatorName = operatorName,
+                        beforeData = "role=${existing.role}, status=${existing.status}, dept=${existing.department}",
+                        afterData = "role=${newRole.code}, status=${newStatus.code}, dept=$cleanDept",
+                    )
+                },
+                writeBuilder = { _, batch ->
+                    batch.update(
+                        memberRef,
+                        mapOf(
+                            "role" to newRole.code,
+                            "status" to newStatus.code,
+                            "department" to cleanDept,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                    if (cleanMemberId == uid) {
+                        batch.update(
+                            userDoc(uid),
+                            mapOf(
+                                "activeOrgRole" to newRole.code,
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                        batch.update(
+                            userDoc(uid).collection("orgMemberships").document(cleanOrgId),
+                            mapOf(
+                                "role" to newRole.code,
+                                "status" to newStatus.code,
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
+                    Unit
+                },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun removeOrgMember(
+        userId: String,
+        orgId: String,
+        memberId: String,
+        operatorName: String,
+    ): Result<Unit> {
+        val cleanOrgId = orgId.trim()
+        val cleanMemberId = memberId.trim()
+        val path = "organizations/$cleanOrgId/members/$cleanMemberId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            val orgRef = db.collection("organizations").document(cleanOrgId)
+            val org = orgRef.get().await().toObject(Organization::class.java)
+                ?: return Result.failure(IllegalStateException("组织不存在"))
+            if (cleanMemberId == org.ownerUid) {
+                return Result.failure(IllegalStateException("不能移出组织创建者 (Organization Owner)"))
+            }
+            val memberRef = orgRef.collection("members").document(cleanMemberId)
+            val existing = memberRef.get().await().toObject(OrgMember::class.java)
+                ?: return Result.failure(IllegalStateException("成员记录不存在"))
+
+            auditLogManager.commitAuditedBatch(
+                expectedUserId = uid,
+                operationType = OperationType.DELETE,
+                resourcePath = path,
+                entryBuilder = {
+                    AuditModificationEntry.forMutation(
+                        category = AuditCategory.ORGANIZATION,
+                        action = AuditAction.DELETE,
+                        entityType = "OrgMember",
+                        entityId = cleanMemberId,
+                        entityLabel = existing.displayName,
+                        summary = "从组织《${org.name}》移出成员 ${existing.displayName} (${existing.role})",
+                        reason = "成员离职或席位收回",
+                        operatorName = operatorName,
+                        beforeData = "member=${existing.displayName}, role=${existing.role}, status=${existing.status}",
+                        afterData = "(已移出组织)",
+                    )
+                },
+                writeBuilder = { _, batch ->
+                    batch.delete(memberRef)
+                    batch.update(
+                        orgRef,
+                        mapOf(
+                            "memberCount" to (org.memberCount - 1L).coerceAtLeast(1L),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                    Unit
+                },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun rotateOrgInviteCode(
+        userId: String,
+        orgId: String,
+        defaultRole: OrgRole,
+        operatorName: String,
+    ): Result<String> {
+        val cleanOrgId = orgId.trim()
+        val path = "organizations/$cleanOrgId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            val orgRef = db.collection("organizations").document(cleanOrgId)
+            val org = orgRef.get().await().toObject(Organization::class.java)
+                ?: return Result.failure(IllegalStateException("组织不存在"))
+            val oldCode = org.inviteCode.trim().uppercase()
+            val newCode = OrgCodeHelper.generateInviteCode(org.orgCode)
+            val newInvite = OrgInvite(
+                id = newCode,
+                inviteCode = newCode,
+                orgId = cleanOrgId,
+                orgName = org.name,
+                orgCode = org.orgCode,
+                planTier = org.planTier,
+                defaultRole = defaultRole.code,
+                createdByUid = uid,
+                active = true,
+            )
+            val oldInviteExists = oldCode.isNotEmpty() &&
+                db.collection("orgInvites").document(oldCode).get().await().exists()
+            val membershipExists = userDoc(uid).collection("orgMemberships").document(cleanOrgId).get().await().exists()
+
+            auditLogManager.commitAuditedBatch(
+                expectedUserId = uid,
+                operationType = OperationType.UPDATE,
+                resourcePath = path,
+                entryBuilder = {
+                    AuditModificationEntry.forMutation(
+                        category = AuditCategory.ORGANIZATION,
+                        action = AuditAction.UPDATE,
+                        entityType = "OrgInvite",
+                        entityId = newCode,
+                        entityLabel = "${org.name} ($newCode)",
+                        summary = "轮换组织《${org.name}》邀请码：$oldCode -> $newCode (默认角色 ${defaultRole.labelZh})",
+                        reason = "组织邀请码安全轮换与默认角色设置",
+                        operatorName = operatorName,
+                        beforeData = "inviteCode=$oldCode",
+                        afterData = "inviteCode=$newCode, defaultRole=${defaultRole.code}",
+                    )
+                },
+                writeBuilder = { _, batch ->
+                    if (oldInviteExists) {
+                        batch.update(
+                            db.collection("orgInvites").document(oldCode),
+                            mapOf(
+                                "active" to false,
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
+                    batch.set(db.collection("orgInvites").document(newCode), newInvite.toCreateMap())
+                    batch.update(
+                        orgRef,
+                        mapOf(
+                            "inviteCode" to newCode,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                    if (membershipExists) {
+                        batch.update(
+                            userDoc(uid).collection("orgMemberships").document(cleanOrgId),
+                            mapOf(
+                                "inviteCode" to newCode,
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
+                    newCode
                 },
             )
         } catch (e: CancellationException) {
@@ -1066,6 +1783,11 @@ class LimsRepository(
                         append("，剩料 ${record.foodRemainingG}g")
                     }
                     if (record.bodyTempC > 0.0) append("，体温 ${record.bodyTempC}°C")
+                    if (record.obsFinding.isNotBlank() || record.parsedSeverity != ObsSeverity.NONE) {
+                        val catPrefix = if (record.obsCategory.isNotBlank()) "[${record.obsCategory}] " else ""
+                        val findingText = record.obsFinding.ifBlank { record.parsedSeverity.labelZh }
+                        append("，症状 $catPrefix$findingText (${record.parsedSeverity.labelZh})")
+                    }
                 }
                 InLifeRecordType.CLINICAL_OBS -> "Day ${record.studyDay} 临床观察 [${record.obsCategory}] ${record.obsFinding} (${record.parsedSeverity.labelZh})"
                 InLifeRecordType.DOSING -> "Day ${record.studyDay} 给药核对 ${record.doseTargetMgKg}mg/kg (${record.doseVolumeMl}mL ${record.doseRoute})"

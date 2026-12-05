@@ -1,32 +1,39 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DeviceThermostat
 import androidx.compose.material.icons.filled.MonitorWeight
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,11 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.AnimalSubject
+import com.example.data.model.ObsSeverity
 import com.example.data.model.Study
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.LabMonoTextStyle
@@ -58,12 +68,18 @@ fun DailyVitalsEntryForm(
     initialFoodGivenG: Double = 45.0,
     initialFoodRemainingG: Double = 18.0,
     initialBodyTempC: Double? = null,
+    initialObsCategory: String? = null,
+    initialObsFinding: String? = null,
+    initialObsSeverity: ObsSeverity = ObsSeverity.NONE,
     onSubmitVitals: (
         studyDay: Long,
         bodyWeightG: Double,
         foodGivenG: Double,
         foodRemainingG: Double,
         bodyTempC: Double?,
+        obsCategory: String,
+        obsFinding: String,
+        obsSeverity: ObsSeverity,
         notes: String,
     ) -> Unit,
     modifier: Modifier = Modifier,
@@ -85,7 +101,19 @@ fun DailyVitalsEntryForm(
     var tempInput by remember(animal.id) {
         mutableStateOf(initialBodyTempC?.let { String.format(Locale.US, "%.1f", it) } ?: "")
     }
+    var obsCategory by remember(animal.id, strings.isEnglish) {
+        mutableStateOf(initialObsCategory?.takeIf { it.isNotBlank() } ?: strings.obsCategories.first())
+    }
+    var obsFindingInput by remember(animal.id, strings.isEnglish) {
+        mutableStateOf(initialObsFinding ?: strings.normalLexiconItem)
+    }
+    var obsSeverity by remember(animal.id) {
+        mutableStateOf(initialObsSeverity)
+    }
     var notesInput by remember(animal.id) { mutableStateOf("") }
+
+    var showSymptomMenu by remember { mutableStateOf(false) }
+    var showCategoryMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(animal.id, animal.latestWeightG) {
         if (weightInput.isBlank() && animal.latestWeightG > 0.0) {
@@ -130,10 +158,10 @@ fun DailyVitalsEntryForm(
             .testTag("daily_vitals_entry_form"),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            // Compact Header + Inline Subject & Weight Delta Pill
+            // Compact Header + Linked Firestore Animal ID Pill + Weight Delta Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -145,8 +173,8 @@ fun DailyVitalsEntryForm(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(6.dp))
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -154,29 +182,49 @@ fun DailyVitalsEntryForm(
                             imageVector = Icons.Filled.MonitorWeight,
                             contentDescription = strings.dailyVitalsFormTitle,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(14.dp),
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = strings.dailyVitalsFormTitle,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.copy(lineHeight = 16.sp),
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = "${study.studyCode} · ${animal.groupCode} · ${animal.animalCode} · ${animal.cageId}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = groupColorFor(animal.groupCode),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.testTag("vitals_animal_id_link"),
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, strings.dailyVitalsLinkedAnimalFmt, animal.id),
+                                    style = LabMonoTextStyle.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
+                            Text(
+                                text = "${study.studyCode} · ${animal.groupCode} · ${animal.animalCode}",
+                                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
+                                color = groupColorFor(animal.groupCode),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
                     }
                 }
                 if (weightDeltaPct != null) {
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     val isDropAlert = weightDeltaPct <= -10.0
                     StatusPill(
                         label = String.format(Locale.US, strings.dailyVitalsWeightDeltaPillFmt, weightDeltaPct),
@@ -186,8 +234,8 @@ fun DailyVitalsEntryForm(
                 }
             }
 
-            // Study Day + Measured Body Weight
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Row 1: Study Day + Body Weight + Optional Body Temp
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(
                     value = studyDayStr,
                     onValueChange = { studyDayStr = it },
@@ -196,7 +244,7 @@ fun DailyVitalsEntryForm(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
-                        .weight(0.75f)
+                        .weight(0.62f)
                         .testTag("input_vitals_study_day"),
                 )
                 OutlinedTextField(
@@ -206,37 +254,46 @@ fun DailyVitalsEntryForm(
                     isError = weightInput.isNotBlank() && !isWeightValid,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    leadingIcon = {
-                        Icon(Icons.Filled.MonitorWeight, contentDescription = null, modifier = Modifier.size(18.dp))
-                    },
                     modifier = Modifier
-                        .weight(1.25f)
+                        .weight(1.03f)
                         .testTag("input_body_weight"),
+                )
+                OutlinedTextField(
+                    value = tempInput,
+                    onValueChange = { tempInput = it },
+                    label = { Text(strings.dailyVitalsTempOptionalLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("36.5-38.5", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    isError = !isTempValid,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .weight(0.75f)
+                        .testTag("input_vitals_body_temp"),
                 )
             }
 
             if (weightDeltaPct != null && weightDeltaPct <= -10.0) {
                 Surface(
                     color = LabSemanticColors.AlertRedBg,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("vitals_weight_drop_alert"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = Icons.Filled.WarningAmber,
                             contentDescription = null,
                             tint = LabSemanticColors.AlertRed,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(13.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             text = String.format(Locale.US, strings.weightDropAlertFmt, -weightDeltaPct),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 14.sp),
                             color = LabSemanticColors.AlertRed,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -245,8 +302,31 @@ fun DailyVitalsEntryForm(
                 }
             }
 
-            // Food Consumption Row (Given & Remaining -> Live Net Consumed)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if ((parsedTempC != null && isTempValid && (parsedTempC < 36.5 || parsedTempC > 38.5)) || !isTempValid) {
+                Surface(
+                    color = if (!isTempValid) LabSemanticColors.AlertRedBg else LabSemanticColors.WarningAmberBg,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vitals_temp_alert"),
+                ) {
+                    Text(
+                        text = if (!isTempValid) {
+                            strings.dailyVitalsInvalidTempErr
+                        } else {
+                            String.format(Locale.US, strings.dailyVitalsTempAlertFmt, parsedTempC ?: 0.0)
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(lineHeight = 14.sp),
+                        color = if (!isTempValid) LabSemanticColors.AlertRed else LabSemanticColors.WarningAmber,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            // Row 2: Food Intake (Given & Remaining -> Live Net Consumed)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(
                     value = foodGivenInput,
                     onValueChange = { foodGivenInput = it },
@@ -254,9 +334,6 @@ fun DailyVitalsEntryForm(
                     isError = !isFoodGivenValid,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    leadingIcon = {
-                        Icon(Icons.Filled.Restaurant, contentDescription = null, modifier = Modifier.size(18.dp))
-                    },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("input_vitals_food_given"),
@@ -276,7 +353,7 @@ fun DailyVitalsEntryForm(
 
             Surface(
                 color = if (isFoodOverflow) LabSemanticColors.AlertRedBg else LabSemanticColors.VerifiedGreenBg,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("vitals_food_consumed_preview"),
@@ -287,59 +364,181 @@ fun DailyVitalsEntryForm(
                     } else {
                         String.format(Locale.US, strings.foodConsumedPreviewFmt, netFoodConsumedG)
                     },
-                    style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
+                    style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 14.sp),
                     color = if (isFoodOverflow) LabSemanticColors.AlertRed else LabSemanticColors.VerifiedGreen,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            // Optional Body Temperature + Notes
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = tempInput,
-                    onValueChange = { tempInput = it },
-                    label = { Text(strings.dailyVitalsTempOptionalLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    placeholder = { Text(strings.dailyVitalsTempNormalHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingText = if (!isTempValid) {
-                        { Text(strings.dailyVitalsInvalidTempErr, maxLines = 1) }
-                    } else null,
-                    isError = !isTempValid,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    leadingIcon = {
-                        Icon(Icons.Filled.DeviceThermostat, contentDescription = null, modifier = Modifier.size(18.dp))
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("input_vitals_body_temp"),
-                )
+            // Row 3: Observed Clinical Symptom (Text + Standard Lexicon Picker) + Notes
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(modifier = Modifier.weight(1.25f)) {
+                    OutlinedTextField(
+                        value = obsFindingInput,
+                        onValueChange = { updated ->
+                            obsFindingInput = updated.take(120)
+                            if (updated.isNotBlank() && updated != strings.normalLexiconItem && obsSeverity == ObsSeverity.NONE) {
+                                obsSeverity = ObsSeverity.MILD
+                            } else if (updated == strings.normalLexiconItem) {
+                                obsSeverity = ObsSeverity.NONE
+                            }
+                        },
+                        label = { Text(strings.dailyVitalsObsSymptomLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text(strings.dailyVitalsObsSymptomHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        singleLine = true,
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { showSymptomMenu = true },
+                                modifier = Modifier.testTag("vitals_symptom_picker_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ArrowDropDown,
+                                    contentDescription = strings.dailyVitalsObsPresetCd,
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("input_vitals_obs_finding"),
+                    )
+                    DropdownMenu(
+                        expanded = showSymptomMenu,
+                        onDismissRequest = { showSymptomMenu = false },
+                    ) {
+                        strings.obsLexicon.forEachIndexed { idx, lexiconItem ->
+                            DropdownMenuItem(
+                                text = { Text(lexiconItem, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = {
+                                    obsFindingInput = lexiconItem
+                                    obsSeverity = if (lexiconItem == strings.normalLexiconItem) {
+                                        ObsSeverity.NONE
+                                    } else if (obsSeverity == ObsSeverity.NONE) {
+                                        ObsSeverity.MILD
+                                    } else {
+                                        obsSeverity
+                                    }
+                                    showSymptomMenu = false
+                                },
+                                modifier = Modifier.testTag("vitals_symptom_option_$idx"),
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = notesInput,
-                    onValueChange = { notesInput = it },
+                    onValueChange = { notesInput = it.take(300) },
                     label = { Text(strings.cageSideNotesLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier
-                        .weight(1.1f)
+                        .weight(0.85f)
                         .testTag("input_vitals_notes"),
                 )
             }
 
-            if (parsedTempC != null && isTempValid && (parsedTempC < 36.5 || parsedTempC > 38.5)) {
-                Surface(
-                    color = LabSemanticColors.WarningAmberBg,
-                    shape = RoundedCornerShape(10.dp),
+            // Row 4: Clinical System Category Dropdown + Compact 4-Level Severity Selector
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(0.36f)) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button) { showCategoryMenu = true }
+                            .testTag("vitals_obs_category_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = obsCategory,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.ArrowDropDown,
+                                contentDescription = strings.dailyVitalsObsCategoryLabel,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = showCategoryMenu,
+                        onDismissRequest = { showCategoryMenu = false },
+                    ) {
+                        strings.obsCategories.forEachIndexed { idx, categoryItem ->
+                            DropdownMenuItem(
+                                text = { Text(categoryItem, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = {
+                                    obsCategory = categoryItem
+                                    showCategoryMenu = false
+                                },
+                                modifier = Modifier.testTag("vitals_obs_category_option_$idx"),
+                            )
+                        }
+                    }
+                }
+
+                Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("vitals_temp_alert"),
+                        .weight(0.64f)
+                        .testTag("vitals_obs_severity_row"),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = String.format(Locale.US, strings.dailyVitalsTempAlertFmt, parsedTempC),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LabSemanticColors.WarningAmber,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
+                    ObsSeverity.entries.forEach { sev ->
+                        val selected = obsSeverity == sev
+                        val (bg, fg) = when {
+                            !selected -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f) to MaterialTheme.colorScheme.onSurfaceVariant
+                            sev == ObsSeverity.NONE -> LabSemanticColors.VerifiedGreenBg to LabSemanticColors.VerifiedGreen
+                            sev == ObsSeverity.SEVERE -> LabSemanticColors.AlertRedBg to LabSemanticColors.AlertRed
+                            else -> LabSemanticColors.WarningAmberBg to LabSemanticColors.WarningAmber
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = bg,
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) fg else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(role = Role.RadioButton) { obsSeverity = sev }
+                                .testTag("vitals_severity_${sev.code}"),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = strings.severityShort(sev),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    color = fg,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -353,10 +552,14 @@ fun DailyVitalsEntryForm(
                         foodGivenG,
                         foodRemainingG,
                         parsedTempC,
+                        obsCategory.trim(),
+                        obsFindingInput.trim(),
+                        obsSeverity,
                         notesInput.trim(),
                     )
                 },
                 enabled = canSubmit,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -364,7 +567,11 @@ fun DailyVitalsEntryForm(
             ) {
                 Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (isStudyLocked) strings.studyLockedBtn else strings.submitVitalsBtn)
+                Text(
+                    text = if (isStudyLocked) strings.studyLockedBtn else strings.submitVitalsBtn,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

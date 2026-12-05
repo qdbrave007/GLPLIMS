@@ -12,10 +12,87 @@
         "department": { "type": "string" },
         "eSignSalt": { "type": "string", "description": "Random salt hex for GLP E-Signature verification" },
         "eSignPasswordHash": { "type": "string", "description": "Salted PBKDF2/SHA-256 hash of user E-Signature password" },
+        "activeOrgId": { "type": "string", "description": "Active commercial organization tenant ID" },
+        "activeOrgName": { "type": "string", "description": "Active organization display name" },
+        "activeOrgRole": { "type": "string", "enum": ["ORG_OWNER", "STUDY_DIRECTOR", "QA_AUDITOR", "RESEARCHER", "VIVARIUM_TECH", "VIEWER"] },
+        "accountTier": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
       },
       "required": ["userId", "displayName", "email", "roleTitle", "department", "createdAt", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Commercial multi-tenant research organization or CRO workspace",
+      "type": "object",
+      "properties": {
+        "orgCode": { "type": "string" },
+        "name": { "type": "string" },
+        "planTier": { "type": "string", "enum": ["STARTER", "PRO_GLP", "ENTERPRISE"] },
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "memberCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgCode", "name", "planTier", "ownerUid", "ownerName", "inviteCode", "status", "memberCount", "createdAt", "updatedAt"]
+    },
+    "OrgMember": {
+      "title": "OrgMember",
+      "description": "Organization member with assigned commercial GLP role and status",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "orgName": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["ORG_OWNER", "STUDY_DIRECTOR", "QA_AUDITOR", "RESEARCHER", "VIVARIUM_TECH", "VIEWER"] },
+        "department": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INVITED", "SUSPENDED"] },
+        "invitedByUid": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "orgName", "userId", "displayName", "email", "role", "department", "status", "invitedByUid", "createdAt", "updatedAt"]
+    },
+    "OrgMembershipSummary": {
+      "title": "OrgMembershipSummary",
+      "description": "User-scoped index of organizations the user belongs to",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "orgCode": { "type": "string" },
+        "orgName": { "type": "string" },
+        "planTier": { "type": "string", "enum": ["STARTER", "PRO_GLP", "ENTERPRISE"] },
+        "role": { "type": "string", "enum": ["ORG_OWNER", "STUDY_DIRECTOR", "QA_AUDITOR", "RESEARCHER", "VIVARIUM_TECH", "VIEWER"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "INVITED", "SUSPENDED"] },
+        "inviteCode": { "type": "string" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "orgCode", "orgName", "planTier", "role", "status", "inviteCode", "joinedAt", "updatedAt"]
+    },
+    "OrgInvite": {
+      "title": "OrgInvite",
+      "description": "Invite code lookup record enabling verified organization onboarding",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string" },
+        "orgId": { "type": "string" },
+        "orgName": { "type": "string" },
+        "orgCode": { "type": "string" },
+        "planTier": { "type": "string", "enum": ["STARTER", "PRO_GLP", "ENTERPRISE"] },
+        "defaultRole": { "type": "string", "enum": ["ORG_OWNER", "STUDY_DIRECTOR", "QA_AUDITOR", "RESEARCHER", "VIVARIUM_TECH", "VIEWER"] },
+        "createdByUid": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteCode", "orgId", "orgName", "orgCode", "planTier", "defaultRole", "createdByUid", "active", "createdAt", "updatedAt"]
     },
     "Study": {
       "title": "Study",
@@ -161,7 +238,7 @@
       "description": "Immutable 21 CFR Part 11 GLP audit trail and electronic signature entry",
       "type": "object",
       "properties": {
-        "category": { "type": "string", "enum": ["STUDY", "ANIMAL", "IN_LIFE", "CLINPATH", "TEST_ARTICLE", "E_SIGN"] },
+        "category": { "type": "string", "enum": ["STUDY", "ANIMAL", "IN_LIFE", "CLINPATH", "TEST_ARTICLE", "E_SIGN", "ORGANIZATION"] },
         "action": { "type": "string", "enum": ["CREATE", "UPDATE", "STATUS_CHANGE", "DISPENSE", "E_SIGN", "DELETE"] },
         "entityType": { "type": "string" },
         "entityId": { "type": "string" },
@@ -209,6 +286,22 @@
     "/users/{userId}/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Append-only GLP audit trail entries"
+    },
+    "/users/{userId}/orgMemberships/{orgId}": {
+      "schema": { "$ref": "#/entities/OrgMembershipSummary" },
+      "description": "Organizations where the user is an active or invited member"
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Multi-tenant commercial research organizations"
+    },
+    "/organizations/{orgId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/OrgMember" },
+      "description": "Organization member roster and built-in RBAC role assignments"
+    },
+    "/orgInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/OrgInvite" },
+      "description": "Exact-key invite code registry for joining organizations"
     }
   }
 }

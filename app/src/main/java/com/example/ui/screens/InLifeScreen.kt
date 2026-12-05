@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,8 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -70,6 +73,7 @@ import com.example.data.model.InLifeRecordType
 import com.example.data.model.ObsSeverity
 import com.example.data.model.Study
 import com.example.data.model.StudyStatus
+import com.example.ui.adaptive.LocalAdaptiveSpec
 import com.example.ui.components.AnimalBarcodeScannerDialog
 import com.example.ui.components.DailyVitalsEntryForm
 import com.example.ui.components.ESignDialog
@@ -99,6 +103,9 @@ private sealed interface PendingInLifeSubmission {
         val foodGivenG: Double = 0.0,
         val foodRemainingG: Double,
         val bodyTempC: Double = 0.0,
+        val obsCategory: String = "",
+        val obsFinding: String = "",
+        val obsSeverity: ObsSeverity = ObsSeverity.NONE,
         override val notes: String,
     ) : PendingInLifeSubmission
 
@@ -154,7 +161,7 @@ fun InLifeScreen(
     needsPasswordSetup: Boolean = false,
     onAuthenticateESign: (suspend (String, String, String) -> ESignVerifyResult)? = null,
     onCaptureWeight: (Study, AnimalSubject, Long, Double, Double, String, ESignSubmissionMetadata) -> Unit,
-    onCaptureDailyVitals: ((Study, AnimalSubject, Long, Double, Double, Double, Double, String, ESignSubmissionMetadata) -> Unit)? = null,
+    onCaptureDailyVitals: ((Study, AnimalSubject, Long, Double, Double, Double, Double, String, String, ObsSeverity, String, ESignSubmissionMetadata) -> Unit)? = null,
     onCaptureObservation: (Study, AnimalSubject, Long, String, String, ObsSeverity, String, ESignSubmissionMetadata) -> Unit,
     onCaptureDosing: (Study, AnimalSubject, Long, Double, Double, String, String, String, ESignSubmissionMetadata) -> Unit,
     onCaptureFeeding: (Study, AnimalSubject, Long, Double, Double, String, ESignSubmissionMetadata) -> Unit = { _, _, _, _, _, _, _ -> },
@@ -163,6 +170,7 @@ fun InLifeScreen(
     onGoToStudies: () -> Unit,
 ) {
     val strings = LocalStrings.current
+    val spec = LocalAdaptiveSpec.current
     val studies = (studiesState as? UiState.Success)?.data.orEmpty()
     val animals = (animalsState as? UiState.Success)?.data.orEmpty()
     val records = (inLifeState as? UiState.Success)?.data.orEmpty()
@@ -238,39 +246,55 @@ fun InLifeScreen(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("inlife_lazy_column"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        item {
-            Text(
-                text = strings.inLifeHeader,
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            Text(
-                text = strings.inLifeSubheader,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    val onAnimalChipClick: (AnimalSubject) -> Unit = { animal ->
+        selectedAnimalId = animal.id
+        subjectIdInput = animal.animalCode
+        scanMatchBanner = null
+        weightInput = String.format(Locale.US, "%.1f", animal.latestWeightG)
+    }
 
-        if (studies.isEmpty()) {
-            item {
-                EmptyStateView(
-                    title = strings.noStudyForInLife,
-                    subtitle = strings.noStudyForInLifeSub,
-                    actionLabel = strings.goToStudiesBtn,
-                    onAction = onGoToStudies,
+    val onSubjectIdChange: (String) -> Unit = { typed ->
+        subjectIdInput = typed
+        scanMatchBanner = null
+        val clean = typed.trim()
+        if (clean.isNotEmpty()) {
+            val matched = studyAnimals.firstOrNull {
+                it.animalCode.equals(clean, ignoreCase = true) ||
+                    it.rfidTag.equals(clean, ignoreCase = true) ||
+                    it.id == clean
+            } ?: animals.firstOrNull {
+                it.animalCode.equals(clean, ignoreCase = true) ||
+                    it.rfidTag.equals(clean, ignoreCase = true) ||
+                    it.id == clean
+            }
+            if (matched != null) {
+                if (matched.studyId != selectedStudyId && matched.studyId.isNotBlank()) {
+                    selectedStudyId = matched.studyId
+                }
+                selectedAnimalId = matched.id
+                weightInput = String.format(Locale.US, "%.1f", matched.latestWeightG)
+            }
+        }
+    }
+
+    if (spec.isTwoPane && studies.isNotEmpty() && !(currentStudy != null && studyAnimals.isEmpty())) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = spec.horizontalPadding, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column {
+                Text(
+                    text = strings.inLifeHeader,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text(
+                    text = strings.inLifeSubheader,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            return@LazyColumn
-        }
-
-        // Study Selector Chips
-        item {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -283,648 +307,368 @@ fun InLifeScreen(
                     )
                 }
             }
-        }
-
-        if (currentStudy != null && studyAnimals.isEmpty()) {
-            item {
-                EmptyStateView(
-                    title = String.format(Locale.US, strings.noAnimalsInStudyFmt, currentStudy.studyCode),
-                    subtitle = strings.noAnimalsInStudySub,
-                    actionLabel = strings.goToStudyBtn,
-                    onAction = onGoToStudies,
-                )
-            }
-            return@LazyColumn
-        }
-
-        // Animal Selector Strip
-        item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth(),
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = strings.selectAnimalTitle,
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(
-                            onClick = { showScannerDialog = true },
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("inlife_scan_qr_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.QrCodeScanner,
-                                contentDescription = strings.scanSubjectBtn,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.scanSubjectBtn, maxLines = 1)
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = subjectIdInput,
-                        onValueChange = { typed ->
-                            subjectIdInput = typed
+                Column(
+                    modifier = Modifier
+                        .weight(0.52f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    InLifeAnimalSelectorCard(
+                        studyAnimals = studyAnimals,
+                        currentAnimal = currentAnimal,
+                        subjectIdInput = subjectIdInput,
+                        scanMatchBanner = scanMatchBanner,
+                        onSubjectIdChange = onSubjectIdChange,
+                        onClearSubjectId = {
+                            subjectIdInput = ""
                             scanMatchBanner = null
-                            val clean = typed.trim()
-                            if (clean.isNotEmpty()) {
-                                val matched = studyAnimals.firstOrNull {
-                                    it.animalCode.equals(clean, ignoreCase = true) ||
-                                        it.rfidTag.equals(clean, ignoreCase = true) ||
-                                        it.id == clean
-                                } ?: animals.firstOrNull {
-                                    it.animalCode.equals(clean, ignoreCase = true) ||
-                                        it.rfidTag.equals(clean, ignoreCase = true) ||
-                                        it.id == clean
-                                }
-                                if (matched != null) {
-                                    if (matched.studyId != selectedStudyId && matched.studyId.isNotBlank()) {
-                                        selectedStudyId = matched.studyId
-                                    }
-                                    selectedAnimalId = matched.id
-                                    weightInput = String.format(Locale.US, "%.1f", matched.latestWeightG)
-                                }
-                            }
                         },
-                        label = { Text(strings.subjectIdAutoFillLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        placeholder = { Text(strings.subjectIdAutoFillHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        trailingIcon = if (subjectIdInput.isNotEmpty()) {
-                            {
-                                IconButton(
-                                    onClick = {
-                                        subjectIdInput = ""
-                                        scanMatchBanner = null
-                                    },
-                                ) {
-                                    Icon(Icons.Filled.Close, contentDescription = strings.clearSelectionLabel)
-                                }
-                            }
-                        } else null,
-                        singleLine = true,
-                        textStyle = LabMonoTextStyle,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("inlife_subject_id_input"),
+                        onClearScanBanner = { scanMatchBanner = null },
+                        onOpenScanner = { showScannerDialog = true },
+                        onSelectAnimal = onAnimalChipClick,
                     )
-                    if (scanMatchBanner != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Surface(
-                            color = LabSemanticColors.VerifiedGreenBg,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("inlife_scan_autofill_banner"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.CheckCircle,
-                                        contentDescription = null,
-                                        tint = LabSemanticColors.VerifiedGreen,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = scanMatchBanner ?: "",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = LabSemanticColors.VerifiedGreen,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { scanMatchBanner = null },
-                                    modifier = Modifier.size(32.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Close,
-                                        contentDescription = strings.scanAutoFillClearCd,
-                                        tint = LabSemanticColors.VerifiedGreen,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        studyAnimals.forEach { animal ->
-                            FilterChip(
-                                selected = animal.id == currentAnimal?.id,
-                                onClick = {
-                                    selectedAnimalId = animal.id
-                                    subjectIdInput = animal.animalCode
-                                    scanMatchBanner = null
-                                    weightInput = String.format(Locale.US, "%.1f", animal.latestWeightG)
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        captureModes.forEachIndexed { idx, mode ->
+                            SegmentedButton(
+                                selected = captureModeIndex == idx,
+                                onClick = { captureModeIndex = idx },
+                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = captureModes.size),
+                                icon = {
+                                    val icon = when (mode) {
+                                        InLifeRecordType.BODY_WEIGHT -> Icons.Filled.MonitorWeight
+                                        InLifeRecordType.FEEDING -> Icons.Filled.Restaurant
+                                        InLifeRecordType.CLINICAL_OBS -> Icons.Filled.Visibility
+                                        InLifeRecordType.DOSING,
+                                        InLifeRecordType.TEMPERATURE,
+                                        InLifeRecordType.QUARANTINE -> Icons.Filled.Medication
+                                    }
+                                    Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
                                 },
                                 label = {
                                     Text(
-                                        text = "${animal.groupCode}·${animal.animalCode}",
-                                        style = LabMonoTextStyle,
+                                        text = when (mode) {
+                                            InLifeRecordType.BODY_WEIGHT -> strings.modeBodyWeight
+                                            InLifeRecordType.FEEDING -> strings.modeFeeding
+                                            InLifeRecordType.CLINICAL_OBS -> strings.modeClinicalObs
+                                            InLifeRecordType.DOSING -> strings.modeDosing
+                                            else -> strings.inLifeType(mode)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
                                     )
                                 },
-                                modifier = Modifier.testTag("inlife_animal_chip_${animal.animalCode}"),
+                                modifier = Modifier.testTag("inlife_mode_${mode.code}"),
                             )
                         }
                     }
-                    if (currentAnimal != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                                .padding(10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = String.format(Locale.US, strings.cageAndDoseFmt, currentAnimal.cageId, currentAnimal.doseLevelMgKg.toString()),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            Text(
-                                text = String.format(
-                                    Locale.US,
-                                    strings.animalWeightSummaryFmt,
-                                    currentAnimal.baselineWeightG,
-                                    currentAnimal.latestWeightG,
-                                    currentAnimal.weightChangePct,
-                                ),
-                                style = LabMonoTextStyle,
-                                color = if (currentAnimal.weightChangePct <= -8.0) LabSemanticColors.AlertRed else MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Capture Mode Segmented Tabs
-        item {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                captureModes.forEachIndexed { idx, mode ->
-                    SegmentedButton(
-                        selected = captureModeIndex == idx,
-                        onClick = { captureModeIndex = idx },
-                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = captureModes.size),
-                        icon = {
-                            val icon = when (mode) {
-                                InLifeRecordType.BODY_WEIGHT -> Icons.Filled.MonitorWeight
-                                InLifeRecordType.FEEDING -> Icons.Filled.Restaurant
-                                InLifeRecordType.CLINICAL_OBS -> Icons.Filled.Visibility
-                                InLifeRecordType.DOSING,
-                                InLifeRecordType.TEMPERATURE,
-                                InLifeRecordType.QUARANTINE -> Icons.Filled.Medication
-                            }
-                            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                        label = {
-                            Text(
-                                text = when (mode) {
-                                    InLifeRecordType.BODY_WEIGHT -> strings.modeBodyWeight
-                                    InLifeRecordType.FEEDING -> strings.modeFeeding
-                                    InLifeRecordType.CLINICAL_OBS -> strings.modeClinicalObs
-                                    InLifeRecordType.DOSING -> strings.modeDosing
-                                    else -> strings.inLifeType(mode)
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                            )
-                        },
-                        modifier = Modifier.testTag("inlife_mode_${mode.code}"),
-                    )
-                }
-            }
-        }
-
-        // Active Capture Form Card
-        if (currentStudy != null && currentAnimal != null) {
-            val isStudyLocked = currentStudy.parsedStatus == StudyStatus.LOCKED
-            item {
-                if (captureModes[captureModeIndex] == InLifeRecordType.BODY_WEIGHT) {
-                    DailyVitalsEntryForm(
-                        study = currentStudy,
-                        animal = currentAnimal,
-                        isMutating = isMutating,
-                        isStudyLocked = isStudyLocked,
-                        initialStudyDay = studyDayStr.toLongOrNull() ?: 22L,
-                        onSubmitVitals = { day, weight, foodGiven, foodRemaining, tempC, vitalsNotes ->
-                            studyDayStr = day.toString()
-                            pendingSubmission = PendingInLifeSubmission.BodyWeight(
+                    if (currentStudy != null && currentAnimal != null) {
+                        val isStudyLocked = currentStudy.parsedStatus == StudyStatus.LOCKED
+                        if (captureModes[captureModeIndex] == InLifeRecordType.BODY_WEIGHT) {
+                            DailyVitalsEntryForm(
                                 study = currentStudy,
                                 animal = currentAnimal,
-                                studyDay = day,
-                                weightG = weight,
-                                foodGivenG = foodGiven,
-                                foodRemainingG = foodRemaining,
-                                bodyTempC = tempC ?: 0.0,
-                                notes = vitalsNotes,
+                                isMutating = isMutating,
+                                isStudyLocked = isStudyLocked,
+                                initialStudyDay = studyDayStr.toLongOrNull() ?: 22L,
+                                onSubmitVitals = { day, weight, foodGiven, foodRemaining, tempC, symptomCategory, symptomFinding, symptomSeverity, vitalsNotes ->
+                                    studyDayStr = day.toString()
+                                    pendingSubmission = PendingInLifeSubmission.BodyWeight(
+                                        study = currentStudy,
+                                        animal = currentAnimal,
+                                        studyDay = day,
+                                        weightG = weight,
+                                        foodGivenG = foodGiven,
+                                        foodRemainingG = foodRemaining,
+                                        bodyTempC = tempC ?: 0.0,
+                                        obsCategory = symptomCategory,
+                                        obsFinding = symptomFinding,
+                                        obsSeverity = symptomSeverity,
+                                        notes = vitalsNotes,
+                                    )
+                                },
                             )
-                        },
-                    )
-                } else {
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                OutlinedTextField(
-                                    value = studyDayStr,
-                                    onValueChange = { studyDayStr = it },
-                                    label = { Text(strings.studyDayLabel) },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                OutlinedTextField(
-                                    value = notesInput,
-                                    onValueChange = { notesInput = it },
-                                    label = { Text(strings.cageSideNotesLabel) },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1.4f),
-                                )
-                            }
-
-                            when (captureModes[captureModeIndex]) {
-
-                            InLifeRecordType.FEEDING -> {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    OutlinedTextField(
-                                        value = foodGivenInput,
-                                        onValueChange = { foodGivenInput = it },
-                                        label = { Text(strings.foodGivenLabel) },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        modifier = Modifier.weight(1f).testTag("input_food_given"),
-                                    )
-                                    OutlinedTextField(
-                                        value = foodRemainingInput,
-                                        onValueChange = { foodRemainingInput = it },
-                                        label = { Text(strings.foodRemainingLabel) },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        modifier = Modifier.weight(1f).testTag("input_food_remaining"),
-                                    )
-                                }
-                                val givenVal = foodGivenInput.toDoubleOrNull() ?: 0.0
-                                val remVal = foodRemainingInput.toDoubleOrNull() ?: 0.0
-                                val consumedVal = (givenVal - remVal).coerceAtLeast(0.0)
-                                Surface(
-                                    color = LabSemanticColors.VerifiedGreenBg,
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = String.format(Locale.US, strings.foodConsumedPreviewFmt, consumedVal),
-                                        style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
-                                        color = LabSemanticColors.VerifiedGreen,
-                                        modifier = Modifier.padding(10.dp),
-                                    )
-                                }
-                                Button(
-                                    onClick = {
-                                        val given = foodGivenInput.toDoubleOrNull() ?: return@Button
-                                        val rem = foodRemainingInput.toDoubleOrNull() ?: 0.0
-                                        val day = studyDayStr.toLongOrNull() ?: 1L
-                                        pendingSubmission = PendingInLifeSubmission.Feeding(
-                                            study = currentStudy,
-                                            animal = currentAnimal,
-                                            studyDay = day,
-                                            foodGivenG = given,
-                                            foodRemainingG = rem,
-                                            notes = notesInput,
-                                        )
-                                    },
-                                    enabled = !isMutating && !isStudyLocked && (foodGivenInput.toDoubleOrNull() ?: 0.0) > 0.0,
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("submit_feeding_button"),
-                                ) {
-                                    Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(if (isStudyLocked) strings.studyLockedBtn else strings.submitFeedingBtn)
-                                }
-                            }
-
-                            InLifeRecordType.CLINICAL_OBS -> {
-                                Text(strings.obsCategoryLabel, style = MaterialTheme.typography.labelMedium)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    obsCategories.forEach { cat ->
-                                        FilterChip(
-                                            selected = selectedCategory == cat,
-                                            onClick = { selectedCategory = cat },
-                                            label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
-                                        )
-                                    }
-                                }
-                                Text(strings.obsLexiconLabel, style = MaterialTheme.typography.labelMedium)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    obsLexicon.forEach { finding ->
-                                        FilterChip(
-                                            selected = selectedFinding == finding,
-                                            onClick = {
-                                                selectedFinding = finding
-                                                selectedSeverity = if (finding == strings.normalLexiconItem) ObsSeverity.NONE else ObsSeverity.MILD
-                                            },
-                                            label = { Text(finding, style = MaterialTheme.typography.labelSmall) },
-                                        )
-                                    }
-                                }
-                                Text(strings.obsSeverityLabel, style = MaterialTheme.typography.labelMedium)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    ObsSeverity.entries.forEach { sev ->
-                                        FilterChip(
-                                            selected = selectedSeverity == sev,
-                                            onClick = { selectedSeverity = sev },
-                                            label = { Text(strings.severity(sev), style = MaterialTheme.typography.labelSmall) },
-                                        )
-                                    }
-                                }
-                                Button(
-                                    onClick = {
-                                        val day = studyDayStr.toLongOrNull() ?: 1L
-                                        pendingSubmission = PendingInLifeSubmission.Observation(
-                                            study = currentStudy,
-                                            animal = currentAnimal,
-                                            studyDay = day,
-                                            category = selectedCategory,
-                                            finding = selectedFinding,
-                                            severity = selectedSeverity,
-                                            notes = notesInput,
-                                        )
-                                    },
-                                    enabled = !isMutating && !isStudyLocked,
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("submit_obs_button"),
-                                ) {
-                                    Text(strings.submitObsBtn)
-                                }
-                            }
-
-                            InLifeRecordType.DOSING -> {
-                                val conc = doseConcMgMl.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1.0
-                                val targetDose = currentAnimal.doseLevelMgKg
-                                val bwKg = currentAnimal.latestWeightG / 1000.0
-                                val calcVolMl = if (targetDose <= 0.0) bwKg * 10.0 else (bwKg * targetDose) / conc
-                                val formattedVol = String.format(Locale.US, "%.2f", calcVolMl)
-
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = doseConcMgMl,
-                                        onValueChange = { doseConcMgMl = it },
-                                        label = { Text(strings.doseConcLabel) },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    OutlinedTextField(
-                                        value = doseRoute,
-                                        onValueChange = { doseRoute = it },
-                                        label = { Text(strings.doseRouteLabel) },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                OutlinedTextField(
-                                    value = testArticleLot,
-                                    onValueChange = { testArticleLot = it },
-                                    label = { Text(strings.testArticleLotLabel) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = String.format(Locale.US, strings.targetDoseWeightFmt, targetDose.toString(), currentAnimal.latestWeightG),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        )
-                                        Text(
-                                            text = String.format(Locale.US, strings.calcDoseVolFmt, formattedVol),
-                                            style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        )
-                                    }
-                                }
-                                Button(
-                                    onClick = {
-                                        val day = studyDayStr.toLongOrNull() ?: 1L
-                                        pendingSubmission = PendingInLifeSubmission.Dosing(
-                                            study = currentStudy,
-                                            animal = currentAnimal,
-                                            studyDay = day,
-                                            doseTargetMgKg = targetDose,
-                                            doseVolumeMl = formattedVol.toDoubleOrNull() ?: 0.0,
-                                            doseRoute = doseRoute,
-                                            testArticleLot = testArticleLot,
-                                            notes = notesInput,
-                                        )
-                                    },
-                                    enabled = !isMutating && !isStudyLocked,
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("submit_dosing_button"),
-                                ) {
-                                    Text(strings.submitDosingBtn)
-                                }
-                            }
-                            else -> Unit
+                        } else {
+                            InLifeOtherCaptureCard(
+                                mode = captureModes[captureModeIndex],
+                                currentStudy = currentStudy,
+                                currentAnimal = currentAnimal,
+                                isMutating = isMutating,
+                                isStudyLocked = isStudyLocked,
+                                studyDayStr = studyDayStr,
+                                onStudyDayChange = { studyDayStr = it },
+                                notesInput = notesInput,
+                                onNotesChange = { notesInput = it },
+                                foodGivenInput = foodGivenInput,
+                                onFoodGivenChange = { foodGivenInput = it },
+                                foodRemainingInput = foodRemainingInput,
+                                onFoodRemainingChange = { foodRemainingInput = it },
+                                obsCategories = obsCategories,
+                                selectedCategory = selectedCategory,
+                                onSelectCategory = { selectedCategory = it },
+                                obsLexicon = obsLexicon,
+                                selectedFinding = selectedFinding,
+                                onSelectFinding = { finding ->
+                                    selectedFinding = finding
+                                    selectedSeverity = if (finding == strings.normalLexiconItem) ObsSeverity.NONE else ObsSeverity.MILD
+                                },
+                                selectedSeverity = selectedSeverity,
+                                onSelectSeverity = { selectedSeverity = it },
+                                doseConcMgMl = doseConcMgMl,
+                                onDoseConcChange = { doseConcMgMl = it },
+                                doseRoute = doseRoute,
+                                onDoseRouteChange = { doseRoute = it },
+                                testArticleLot = testArticleLot,
+                                onLotChange = { testArticleLot = it },
+                                onSetPendingSubmission = { pendingSubmission = it },
+                            )
                         }
                     }
                 }
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.48f)
+                        .fillMaxHeight()
+                        .testTag("inlife_lazy_column"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item {
+                        Text(
+                            text = "${strings.recentInLifeTitle} (${studyRecords.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    if (studyRecords.isEmpty()) {
+                        item {
+                            EmptyStateView(
+                                title = strings.emptyInLifeTitle,
+                                subtitle = strings.emptyInLifeSub,
+                            )
+                        }
+                    } else {
+                        items(studyRecords.take(25), key = { it.id }) { rec ->
+                            InLifeHistoryRecordCard(
+                                rec = rec,
+                                isMutating = isMutating,
+                                onEdit = { editingRecord = rec },
+                                onESign = { eSignTarget = rec },
+                            )
+                        }
+                    }
                 }
             }
         }
-
-        // In-Life Capture History Stream
-        item {
-            Text(
-                text = "${strings.recentInLifeTitle} (${studyRecords.size})",
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
-
-        if (studyRecords.isEmpty()) {
+    } else {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("inlife_lazy_column"),
+            contentPadding = PaddingValues(spec.horizontalPadding),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             item {
-                EmptyStateView(
-                    title = strings.emptyInLifeTitle,
-                    subtitle = strings.emptyInLifeSub,
+                Text(
+                    text = strings.inLifeHeader,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text(
+                    text = strings.inLifeSubheader,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        } else {
-            items(studyRecords.take(25), key = { it.id }) { rec ->
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth(),
+
+            if (studies.isEmpty()) {
+                item {
+                    EmptyStateView(
+                        title = strings.noStudyForInLife,
+                        subtitle = strings.noStudyForInLifeSub,
+                        actionLabel = strings.goToStudiesBtn,
+                        onAction = onGoToStudies,
+                    )
+                }
+                return@LazyColumn
+            }
+
+            // Study Selector Chips
+            item {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(groupColorFor(rec.groupCode).copy(alpha = 0.16f))
-                                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                                ) {
-                                    Text(
-                                        text = "${rec.groupCode} · ${rec.animalCode}",
-                                        style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
-                                        color = groupColorFor(rec.groupCode),
-                                    )
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "Day ${rec.studyDay} · ${strings.inLifeType(rec.parsedType)}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                            }
-                            Text(
-                                text = formatTimestamp(rec.createdAt),
-                                style = LabMonoTextStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        val detailLine = when (rec.parsedType) {
-                            InLifeRecordType.BODY_WEIGHT -> buildString {
-                                if (rec.foodGivenG > 0.0) {
-                                    append(
-                                        String.format(
-                                            Locale.US,
-                                            strings.weightAndFoodDetailFmt,
-                                            rec.bodyWeightG.toString(),
-                                            rec.foodGivenG.toString(),
-                                            rec.foodRemainingG.toString(),
-                                            String.format(Locale.US, "%.1f", rec.computedFoodConsumedG),
-                                        )
-                                    )
-                                } else {
-                                    append(
-                                        String.format(
-                                            Locale.US,
-                                            strings.weightDetailFmt,
-                                            rec.bodyWeightG.toString(),
-                                            rec.foodRemainingG.toString(),
-                                        )
-                                    )
-                                }
-                                if (rec.bodyTempC > 0.0) {
-                                    append(" · ${rec.bodyTempC} °C")
-                                }
-                            }
-                            InLifeRecordType.CLINICAL_OBS -> "[${rec.obsCategory}] ${rec.obsFinding}"
-                            InLifeRecordType.DOSING -> String.format(Locale.US, strings.dosingDetailFmt, rec.doseTargetMgKg.toString(), rec.doseVolumeMl.toString(), rec.doseRoute, rec.testArticleLot)
-                            InLifeRecordType.FEEDING -> String.format(
-                                Locale.US,
-                                strings.feedingDetailFmt,
-                                rec.foodGivenG.toString(),
-                                rec.foodRemainingG.toString(),
-                                String.format(Locale.US, "%.1f", rec.computedFoodConsumedG),
-                            )
-                            InLifeRecordType.TEMPERATURE -> "${rec.bodyTempC} °C"
-                            InLifeRecordType.QUARANTINE -> rec.obsFinding.ifBlank { strings.inLifeType(rec.parsedType) }
-                        }
-                        Text(text = detailLine, style = MaterialTheme.typography.bodyMedium)
-                        if (rec.notes.isNotBlank()) {
-                            Text(
-                                text = String.format(Locale.US, strings.notesPrefixFmt, rec.notes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (rec.signedAt != null || rec.signedByUsername.isNotBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            val signedTime = formatExactTimestamp(rec.signedAt ?: rec.createdAt)
-                            val signerDisplay = rec.signedByUsername.ifBlank { rec.operatorName }
-                            val stampText = if (rec.signatureMeaning.isNotBlank()) {
-                                String.format(Locale.US, strings.eSignAuthorStampFmt, signerDisplay, rec.signatureMeaning, signedTime)
-                            } else {
-                                "${strings.eSignSignedByLabel}$signerDisplay · ${strings.eSignSignedAtLabel}$signedTime"
-                            }
-                            Text(
-                                text = stampText,
-                                style = LabMonoTextStyle,
-                                color = LabSemanticColors.VerifiedGreen,
-                                modifier = Modifier.testTag("inlife_signed_at_${rec.id}"),
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (rec.parsedType == InLifeRecordType.CLINICAL_OBS) {
-                                    SeverityBadge(rec.parsedSeverity)
-                                }
-                                if (rec.qaSigned) {
-                                    StatusPill(
-                                        label = strings.signedLockedBadge,
-                                        containerColor = LabSemanticColors.VerifiedGreenBg,
-                                        contentColor = LabSemanticColors.VerifiedGreen,
-                                        icon = Icons.Filled.VerifiedUser,
-                                    )
-                                }
-                            }
-                            if (!rec.qaSigned) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    OutlinedButton(
-                                        onClick = { editingRecord = rec },
-                                        enabled = !isMutating,
-                                        modifier = Modifier.testTag("edit_inlife_record_${rec.id}"),
-                                    ) {
-                                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(strings.editClinicalRecordBtn, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    TextButton(onClick = { eSignTarget = rec }) {
-                                        Text(strings.eSignAction)
-                                    }
-                                }
-                            }
-                        }
+                    studies.forEach { st ->
+                        FilterChip(
+                            selected = st.id == currentStudy?.id,
+                            onClick = { selectedStudyId = st.id },
+                            label = { Text(st.studyCode, style = LabMonoTextStyle) },
+                        )
                     }
+                }
+            }
+
+            if (currentStudy != null && studyAnimals.isEmpty()) {
+                item {
+                    EmptyStateView(
+                        title = String.format(Locale.US, strings.noAnimalsInStudyFmt, currentStudy.studyCode),
+                        subtitle = strings.noAnimalsInStudySub,
+                        actionLabel = strings.goToStudyBtn,
+                        onAction = onGoToStudies,
+                    )
+                }
+                return@LazyColumn
+            }
+
+            // Animal Selector Strip
+            item {
+                InLifeAnimalSelectorCard(
+                    studyAnimals = studyAnimals,
+                    currentAnimal = currentAnimal,
+                    subjectIdInput = subjectIdInput,
+                    scanMatchBanner = scanMatchBanner,
+                    onSubjectIdChange = onSubjectIdChange,
+                    onClearSubjectId = {
+                        subjectIdInput = ""
+                        scanMatchBanner = null
+                    },
+                    onClearScanBanner = { scanMatchBanner = null },
+                    onOpenScanner = { showScannerDialog = true },
+                    onSelectAnimal = onAnimalChipClick,
+                )
+            }
+
+            // Capture Mode Segmented Tabs
+            item {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    captureModes.forEachIndexed { idx, mode ->
+                        SegmentedButton(
+                            selected = captureModeIndex == idx,
+                            onClick = { captureModeIndex = idx },
+                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = captureModes.size),
+                            icon = {
+                                val icon = when (mode) {
+                                    InLifeRecordType.BODY_WEIGHT -> Icons.Filled.MonitorWeight
+                                    InLifeRecordType.FEEDING -> Icons.Filled.Restaurant
+                                    InLifeRecordType.CLINICAL_OBS -> Icons.Filled.Visibility
+                                    InLifeRecordType.DOSING,
+                                    InLifeRecordType.TEMPERATURE,
+                                    InLifeRecordType.QUARANTINE -> Icons.Filled.Medication
+                                }
+                                Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            label = {
+                                Text(
+                                    text = when (mode) {
+                                        InLifeRecordType.BODY_WEIGHT -> strings.modeBodyWeight
+                                        InLifeRecordType.FEEDING -> strings.modeFeeding
+                                        InLifeRecordType.CLINICAL_OBS -> strings.modeClinicalObs
+                                        InLifeRecordType.DOSING -> strings.modeDosing
+                                        else -> strings.inLifeType(mode)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                )
+                            },
+                            modifier = Modifier.testTag("inlife_mode_${mode.code}"),
+                        )
+                    }
+                }
+            }
+
+            // Active Capture Form Card
+            if (currentStudy != null && currentAnimal != null) {
+                val isStudyLocked = currentStudy.parsedStatus == StudyStatus.LOCKED
+                item {
+                    if (captureModes[captureModeIndex] == InLifeRecordType.BODY_WEIGHT) {
+                        DailyVitalsEntryForm(
+                            study = currentStudy,
+                            animal = currentAnimal,
+                            isMutating = isMutating,
+                            isStudyLocked = isStudyLocked,
+                            initialStudyDay = studyDayStr.toLongOrNull() ?: 22L,
+                            onSubmitVitals = { day, weight, foodGiven, foodRemaining, tempC, symptomCategory, symptomFinding, symptomSeverity, vitalsNotes ->
+                                studyDayStr = day.toString()
+                                pendingSubmission = PendingInLifeSubmission.BodyWeight(
+                                    study = currentStudy,
+                                    animal = currentAnimal,
+                                    studyDay = day,
+                                    weightG = weight,
+                                    foodGivenG = foodGiven,
+                                    foodRemainingG = foodRemaining,
+                                    bodyTempC = tempC ?: 0.0,
+                                    obsCategory = symptomCategory,
+                                    obsFinding = symptomFinding,
+                                    obsSeverity = symptomSeverity,
+                                    notes = vitalsNotes,
+                                )
+                            },
+                        )
+                    } else {
+                        InLifeOtherCaptureCard(
+                            mode = captureModes[captureModeIndex],
+                            currentStudy = currentStudy,
+                            currentAnimal = currentAnimal,
+                            isMutating = isMutating,
+                            isStudyLocked = isStudyLocked,
+                            studyDayStr = studyDayStr,
+                            onStudyDayChange = { studyDayStr = it },
+                            notesInput = notesInput,
+                            onNotesChange = { notesInput = it },
+                            foodGivenInput = foodGivenInput,
+                            onFoodGivenChange = { foodGivenInput = it },
+                            foodRemainingInput = foodRemainingInput,
+                            onFoodRemainingChange = { foodRemainingInput = it },
+                            obsCategories = obsCategories,
+                            selectedCategory = selectedCategory,
+                            onSelectCategory = { selectedCategory = it },
+                            obsLexicon = obsLexicon,
+                            selectedFinding = selectedFinding,
+                            onSelectFinding = { finding ->
+                                selectedFinding = finding
+                                selectedSeverity = if (finding == strings.normalLexiconItem) ObsSeverity.NONE else ObsSeverity.MILD
+                            },
+                            selectedSeverity = selectedSeverity,
+                            onSelectSeverity = { selectedSeverity = it },
+                            doseConcMgMl = doseConcMgMl,
+                            onDoseConcChange = { doseConcMgMl = it },
+                            doseRoute = doseRoute,
+                            onDoseRouteChange = { doseRoute = it },
+                            testArticleLot = testArticleLot,
+                            onLotChange = { testArticleLot = it },
+                            onSetPendingSubmission = { pendingSubmission = it },
+                        )
+                    }
+                }
+            }
+
+            // In-Life Capture History Stream
+            item {
+                Text(
+                    text = "${strings.recentInLifeTitle} (${studyRecords.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+
+            if (studyRecords.isEmpty()) {
+                item {
+                    EmptyStateView(
+                        title = strings.emptyInLifeTitle,
+                        subtitle = strings.emptyInLifeSub,
+                    )
+                }
+            } else {
+                items(studyRecords.take(25), key = { it.id }) { rec ->
+                    InLifeHistoryRecordCard(
+                        rec = rec,
+                        isMutating = isMutating,
+                        onEdit = { editingRecord = rec },
+                        onESign = { eSignTarget = rec },
+                    )
                 }
             }
         }
@@ -932,16 +676,29 @@ fun InLifeScreen(
 
     pendingSubmission?.let { pending ->
         val summary = when (pending) {
-            is PendingInLifeSubmission.BodyWeight -> if (pending.foodGivenG > 0.0 || pending.bodyTempC > 0.0) {
+            is PendingInLifeSubmission.BodyWeight -> if (
+                pending.foodGivenG > 0.0 ||
+                pending.bodyTempC > 0.0 ||
+                pending.obsFinding.isNotBlank() ||
+                pending.obsSeverity != ObsSeverity.NONE
+            ) {
                 val netFood = (pending.foodGivenG - pending.foodRemainingG).coerceAtLeast(0.0)
                 val tempPart = if (pending.bodyTempC > 0.0) String.format(Locale.US, " · %.1f°C", pending.bodyTempC) else ""
+                val symptomPart = if (pending.obsFinding.isNotBlank() || pending.obsSeverity != ObsSeverity.NONE) {
+                    String.format(
+                        Locale.US,
+                        strings.dailyVitalsSummarySymptomFmt,
+                        pending.obsFinding.ifBlank { strings.severity(pending.obsSeverity) },
+                        strings.severity(pending.obsSeverity),
+                    )
+                } else ""
                 String.format(
                     Locale.US,
                     strings.eSignSubmitVitalsSummaryFmt,
                     pending.studyDay,
                     pending.weightG,
                     netFood,
-                    tempPart,
+                    "$tempPart$symptomPart",
                 )
             } else {
                 String.format(
@@ -1005,6 +762,9 @@ fun InLifeScreen(
                                 pending.foodGivenG,
                                 pending.foodRemainingG,
                                 pending.bodyTempC,
+                                pending.obsCategory,
+                                pending.obsFinding,
+                                pending.obsSeverity,
                                 pending.notes,
                                 eSign,
                             )
@@ -1142,6 +902,592 @@ fun InLifeScreen(
                 showScannerDialog = false
             },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InLifeAnimalSelectorCard(
+    studyAnimals: List<AnimalSubject>,
+    currentAnimal: AnimalSubject?,
+    subjectIdInput: String,
+    scanMatchBanner: String?,
+    onSubjectIdChange: (String) -> Unit,
+    onClearSubjectId: () -> Unit,
+    onClearScanBanner: () -> Unit,
+    onOpenScanner: () -> Unit,
+    onSelectAnimal: (AnimalSubject) -> Unit,
+) {
+    val strings = LocalStrings.current
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = strings.selectAnimalTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(8.dp))
+                FilledTonalButton(
+                    onClick = onOpenScanner,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("inlife_scan_qr_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.QrCodeScanner,
+                        contentDescription = strings.scanSubjectBtn,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.scanSubjectBtn, maxLines = 1)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = subjectIdInput,
+                onValueChange = onSubjectIdChange,
+                label = { Text(strings.subjectIdAutoFillLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = { Text(strings.subjectIdAutoFillHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                trailingIcon = if (subjectIdInput.isNotEmpty()) {
+                    {
+                        IconButton(onClick = onClearSubjectId) {
+                            Icon(Icons.Filled.Close, contentDescription = strings.clearSelectionLabel)
+                        }
+                    }
+                } else null,
+                singleLine = true,
+                textStyle = LabMonoTextStyle,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("inlife_subject_id_input"),
+            )
+            if (scanMatchBanner != null) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    color = LabSemanticColors.VerifiedGreenBg,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("inlife_scan_autofill_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = LabSemanticColors.VerifiedGreen,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = scanMatchBanner,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LabSemanticColors.VerifiedGreen,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = onClearScanBanner,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = strings.scanAutoFillClearCd,
+                                tint = LabSemanticColors.VerifiedGreen,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                studyAnimals.forEach { animal ->
+                    FilterChip(
+                        selected = animal.id == currentAnimal?.id,
+                        onClick = { onSelectAnimal(animal) },
+                        label = {
+                            Text(
+                                text = "${animal.groupCode}·${animal.animalCode}",
+                                style = LabMonoTextStyle,
+                            )
+                        },
+                        modifier = Modifier.testTag("inlife_animal_chip_${animal.animalCode}"),
+                    )
+                }
+            }
+            if (currentAnimal != null) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = String.format(Locale.US, strings.cageAndDoseFmt, currentAnimal.cageId, currentAnimal.doseLevelMgKg.toString()),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = String.format(
+                            Locale.US,
+                            strings.animalWeightSummaryFmt,
+                            currentAnimal.baselineWeightG,
+                            currentAnimal.latestWeightG,
+                            currentAnimal.weightChangePct,
+                        ),
+                        style = LabMonoTextStyle,
+                        color = if (currentAnimal.weightChangePct <= -8.0) LabSemanticColors.AlertRed else MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InLifeOtherCaptureCard(
+    mode: InLifeRecordType,
+    currentStudy: Study,
+    currentAnimal: AnimalSubject,
+    isMutating: Boolean,
+    isStudyLocked: Boolean,
+    studyDayStr: String,
+    onStudyDayChange: (String) -> Unit,
+    notesInput: String,
+    onNotesChange: (String) -> Unit,
+    foodGivenInput: String,
+    onFoodGivenChange: (String) -> Unit,
+    foodRemainingInput: String,
+    onFoodRemainingChange: (String) -> Unit,
+    obsCategories: List<String>,
+    selectedCategory: String,
+    onSelectCategory: (String) -> Unit,
+    obsLexicon: List<String>,
+    selectedFinding: String,
+    onSelectFinding: (String) -> Unit,
+    selectedSeverity: ObsSeverity,
+    onSelectSeverity: (ObsSeverity) -> Unit,
+    doseConcMgMl: String,
+    onDoseConcChange: (String) -> Unit,
+    doseRoute: String,
+    onDoseRouteChange: (String) -> Unit,
+    testArticleLot: String,
+    onLotChange: (String) -> Unit,
+    onSetPendingSubmission: (PendingInLifeSubmission) -> Unit,
+) {
+    val strings = LocalStrings.current
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = studyDayStr,
+                    onValueChange = onStudyDayChange,
+                    label = { Text(strings.studyDayLabel) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = notesInput,
+                    onValueChange = onNotesChange,
+                    label = { Text(strings.cageSideNotesLabel) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1.4f),
+                )
+            }
+
+            when (mode) {
+                InLifeRecordType.FEEDING -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = foodGivenInput,
+                            onValueChange = onFoodGivenChange,
+                            label = { Text(strings.foodGivenLabel) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f).testTag("input_food_given"),
+                        )
+                        OutlinedTextField(
+                            value = foodRemainingInput,
+                            onValueChange = onFoodRemainingChange,
+                            label = { Text(strings.foodRemainingLabel) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f).testTag("input_food_remaining"),
+                        )
+                    }
+                    val givenVal = foodGivenInput.toDoubleOrNull() ?: 0.0
+                    val remVal = foodRemainingInput.toDoubleOrNull() ?: 0.0
+                    val consumedVal = (givenVal - remVal).coerceAtLeast(0.0)
+                    Surface(
+                        color = LabSemanticColors.VerifiedGreenBg,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, strings.foodConsumedPreviewFmt, consumedVal),
+                            style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
+                            color = LabSemanticColors.VerifiedGreen,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val given = foodGivenInput.toDoubleOrNull() ?: return@Button
+                            val rem = foodRemainingInput.toDoubleOrNull() ?: 0.0
+                            val day = studyDayStr.toLongOrNull() ?: 1L
+                            onSetPendingSubmission(
+                                PendingInLifeSubmission.Feeding(
+                                    study = currentStudy,
+                                    animal = currentAnimal,
+                                    studyDay = day,
+                                    foodGivenG = given,
+                                    foodRemainingG = rem,
+                                    notes = notesInput,
+                                )
+                            )
+                        },
+                        enabled = !isMutating && !isStudyLocked && (foodGivenInput.toDoubleOrNull() ?: 0.0) > 0.0,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("submit_feeding_button"),
+                    ) {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (isStudyLocked) strings.studyLockedBtn else strings.submitFeedingBtn)
+                    }
+                }
+
+                InLifeRecordType.CLINICAL_OBS -> {
+                    Text(strings.obsCategoryLabel, style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        obsCategories.forEach { cat ->
+                            FilterChip(
+                                selected = selectedCategory == cat,
+                                onClick = { onSelectCategory(cat) },
+                                label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    Text(strings.obsLexiconLabel, style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        obsLexicon.forEach { finding ->
+                            FilterChip(
+                                selected = selectedFinding == finding,
+                                onClick = { onSelectFinding(finding) },
+                                label = { Text(finding, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    Text(strings.obsSeverityLabel, style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ObsSeverity.entries.forEach { sev ->
+                            FilterChip(
+                                selected = selectedSeverity == sev,
+                                onClick = { onSelectSeverity(sev) },
+                                label = { Text(strings.severity(sev), style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            val day = studyDayStr.toLongOrNull() ?: 1L
+                            onSetPendingSubmission(
+                                PendingInLifeSubmission.Observation(
+                                    study = currentStudy,
+                                    animal = currentAnimal,
+                                    studyDay = day,
+                                    category = selectedCategory,
+                                    finding = selectedFinding,
+                                    severity = selectedSeverity,
+                                    notes = notesInput,
+                                )
+                            )
+                        },
+                        enabled = !isMutating && !isStudyLocked,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("submit_obs_button"),
+                    ) {
+                        Text(strings.submitObsBtn)
+                    }
+                }
+
+                InLifeRecordType.DOSING -> {
+                    val conc = doseConcMgMl.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1.0
+                    val targetDose = currentAnimal.doseLevelMgKg
+                    val bwKg = currentAnimal.latestWeightG / 1000.0
+                    val calcVolMl = if (targetDose <= 0.0) bwKg * 10.0 else (bwKg * targetDose) / conc
+                    val formattedVol = String.format(Locale.US, "%.2f", calcVolMl)
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = doseConcMgMl,
+                            onValueChange = onDoseConcChange,
+                            label = { Text(strings.doseConcLabel) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = doseRoute,
+                            onValueChange = onDoseRouteChange,
+                            label = { Text(strings.doseRouteLabel) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = testArticleLot,
+                        onValueChange = onLotChange,
+                        label = { Text(strings.testArticleLotLabel) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, strings.targetDoseWeightFmt, targetDose.toString(), currentAnimal.latestWeightG),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = String.format(Locale.US, strings.calcDoseVolFmt, formattedVol),
+                                style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            val day = studyDayStr.toLongOrNull() ?: 1L
+                            onSetPendingSubmission(
+                                PendingInLifeSubmission.Dosing(
+                                    study = currentStudy,
+                                    animal = currentAnimal,
+                                    studyDay = day,
+                                    doseTargetMgKg = targetDose,
+                                    doseVolumeMl = formattedVol.toDoubleOrNull() ?: 0.0,
+                                    doseRoute = doseRoute,
+                                    testArticleLot = testArticleLot,
+                                    notes = notesInput,
+                                )
+                            )
+                        },
+                        enabled = !isMutating && !isStudyLocked,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("submit_dosing_button"),
+                    ) {
+                        Text(strings.submitDosingBtn)
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun InLifeHistoryRecordCard(
+    rec: InLifeRecord,
+    isMutating: Boolean,
+    onEdit: () -> Unit,
+    onESign: () -> Unit,
+) {
+    val strings = LocalStrings.current
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(groupColorFor(rec.groupCode).copy(alpha = 0.16f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = "${rec.groupCode} · ${rec.animalCode}",
+                            style = LabMonoTextStyle.copy(fontWeight = FontWeight.Bold),
+                            color = groupColorFor(rec.groupCode),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Day ${rec.studyDay} · ${strings.inLifeType(rec.parsedType)}",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+                Text(
+                    text = formatTimestamp(rec.createdAt),
+                    style = LabMonoTextStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            val detailLine = when (rec.parsedType) {
+                InLifeRecordType.BODY_WEIGHT -> buildString {
+                    if (rec.foodGivenG > 0.0) {
+                        append(
+                            String.format(
+                                Locale.US,
+                                strings.weightAndFoodDetailFmt,
+                                rec.bodyWeightG.toString(),
+                                rec.foodGivenG.toString(),
+                                rec.foodRemainingG.toString(),
+                                String.format(Locale.US, "%.1f", rec.computedFoodConsumedG),
+                            )
+                        )
+                    } else {
+                        append(
+                            String.format(
+                                Locale.US,
+                                strings.weightDetailFmt,
+                                rec.bodyWeightG.toString(),
+                                rec.foodRemainingG.toString(),
+                            )
+                        )
+                    }
+                    if (rec.bodyTempC > 0.0) {
+                        append(" · ${rec.bodyTempC} °C")
+                    }
+                    if (rec.obsFinding.isNotBlank() || rec.parsedSeverity != ObsSeverity.NONE) {
+                        append(" · ")
+                        append(
+                            String.format(
+                                Locale.US,
+                                strings.dailyVitalsSymptomDetailFmt,
+                                rec.obsCategory.ifBlank { strings.obsCategories.first() },
+                                rec.obsFinding.ifBlank { strings.severity(rec.parsedSeverity) },
+                                strings.severity(rec.parsedSeverity),
+                            )
+                        )
+                    }
+                }
+                InLifeRecordType.CLINICAL_OBS -> "[${rec.obsCategory}] ${rec.obsFinding}"
+                InLifeRecordType.DOSING -> String.format(Locale.US, strings.dosingDetailFmt, rec.doseTargetMgKg.toString(), rec.doseVolumeMl.toString(), rec.doseRoute, rec.testArticleLot)
+                InLifeRecordType.FEEDING -> String.format(
+                    Locale.US,
+                    strings.feedingDetailFmt,
+                    rec.foodGivenG.toString(),
+                    rec.foodRemainingG.toString(),
+                    String.format(Locale.US, "%.1f", rec.computedFoodConsumedG),
+                )
+                InLifeRecordType.TEMPERATURE -> "${rec.bodyTempC} °C"
+                InLifeRecordType.QUARANTINE -> rec.obsFinding.ifBlank { strings.inLifeType(rec.parsedType) }
+            }
+            Text(text = detailLine, style = MaterialTheme.typography.bodyMedium)
+            if (rec.notes.isNotBlank()) {
+                Text(
+                    text = String.format(Locale.US, strings.notesPrefixFmt, rec.notes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (rec.signedAt != null || rec.signedByUsername.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                val signedTime = formatExactTimestamp(rec.signedAt ?: rec.createdAt)
+                val signerDisplay = rec.signedByUsername.ifBlank { rec.operatorName }
+                val stampText = if (rec.signatureMeaning.isNotBlank()) {
+                    String.format(Locale.US, strings.eSignAuthorStampFmt, signerDisplay, rec.signatureMeaning, signedTime)
+                } else {
+                    "${strings.eSignSignedByLabel}$signerDisplay · ${strings.eSignSignedAtLabel}$signedTime"
+                }
+                Text(
+                    text = stampText,
+                    style = LabMonoTextStyle,
+                    color = LabSemanticColors.VerifiedGreen,
+                    modifier = Modifier.testTag("inlife_signed_at_${rec.id}"),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (rec.parsedType == InLifeRecordType.CLINICAL_OBS ||
+                        (rec.parsedType == InLifeRecordType.BODY_WEIGHT &&
+                            (rec.parsedSeverity != ObsSeverity.NONE || rec.obsFinding.isNotBlank()))
+                    ) {
+                        SeverityBadge(rec.parsedSeverity)
+                    }
+                    if (rec.qaSigned) {
+                        StatusPill(
+                            label = strings.signedLockedBadge,
+                            containerColor = LabSemanticColors.VerifiedGreenBg,
+                            contentColor = LabSemanticColors.VerifiedGreen,
+                            icon = Icons.Filled.VerifiedUser,
+                        )
+                    }
+                }
+                if (!rec.qaSigned) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = onEdit,
+                            enabled = !isMutating,
+                            modifier = Modifier.testTag("edit_inlife_record_${rec.id}"),
+                        ) {
+                            Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.editClinicalRecordBtn, style = MaterialTheme.typography.labelSmall)
+                        }
+                        TextButton(onClick = onESign) {
+                            Text(strings.eSignAction)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

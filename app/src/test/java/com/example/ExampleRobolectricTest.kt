@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -57,6 +58,14 @@ import com.example.data.model.GlpESignCredentialHelper
 import com.example.data.model.InLifeRecord
 import com.example.data.model.InLifeRecordType
 import com.example.data.model.LabProfile
+import com.example.data.model.ObsSeverity
+import com.example.data.model.OrgMember
+import com.example.data.model.OrgMemberStatus
+import com.example.data.model.OrgMembershipSummary
+import com.example.data.model.OrgPermission
+import com.example.data.model.OrgPlanTier
+import com.example.data.model.OrgRole
+import com.example.data.model.Organization
 import androidx.compose.runtime.mutableStateOf
 import com.example.data.model.Study
 import com.example.data.model.StudyOverviewHelper
@@ -73,14 +82,24 @@ import com.example.ui.components.AnimalHematologyTrendHelper
 import com.example.ui.components.CohortTrendsDashboardCard
 import com.example.ui.components.ESignDialog
 import com.example.ui.components.StudyOverviewCard
+import com.example.ui.adaptive.DisplayScaleDialog
+import com.example.ui.adaptive.LocalAdaptiveSpec
+import com.example.ui.adaptive.NavChromeType
+import com.example.ui.adaptive.WindowWidthTier
+import com.example.ui.adaptive.computeAdaptiveLayoutSpec
+import com.example.ui.auth.AuthScreen
 import com.example.ui.components.generateQrImageBitmap
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppPreferences
 import com.example.ui.i18n.AppThemeMode
 import com.example.ui.i18n.EnStrings
+import com.example.ui.i18n.LocalRegisteredAccount
 import com.example.ui.i18n.LocalStrings
+import com.example.ui.i18n.ScreenOrientationMode
+import com.example.ui.i18n.ViewportPreset
 import com.example.ui.i18n.ZhStrings
 import com.example.ui.i18n.stringsFor
+import com.example.ui.screens.OrgManagementScreen
 import com.example.ui.screens.AnimalEntryScreen
 import com.example.ui.screens.AnimalGroupingScreen
 import com.example.ui.screens.AnimalListScreen
@@ -2751,4 +2770,448 @@ class ExampleRobolectricTest {
             hasText(targetAnimal.id, substring = true) and hasAnyAncestor(hasTestTag("clinpath_linked_animal_banner")),
         ).assertIsDisplayed()
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `daily vitals entry form links specific animal id and saves weight, food intake, and clinical symptoms`() = runTest {
+        val mainDispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(mainDispatcher)
+        try {
+            val demoRepo = DemoLimsRepository()
+            val vm = LimsViewModel(
+                repository = demoRepo,
+                currentUserId = "demo_local_user",
+                authDisplayName = "Demo 研究员",
+                authEmail = "demo@preclin-lims.local",
+                isDemoMode = true,
+            )
+            val collectJob = launch {
+                launch { vm.studiesState.collect() }
+                launch { vm.animalsState.collect() }
+                launch { vm.inLifeState.collect() }
+                launch { vm.auditLogsState.collect() }
+            }
+            advanceUntilIdle()
+
+            val studies = demoRepo.observeStudies("demo_local_user").first()
+            val animals = demoRepo.observeAnimals("demo_local_user").first()
+            val targetAnimal = animals.last { it.studyId == studies.first().id }
+            val initialRecordsCount = demoRepo.observeInLifeRecords("demo_local_user").first().size
+            val initialLogsCount = demoRepo.observeAuditLogs("demo_local_user").first().size
+
+            composeTestRule.setContent {
+                val studiesState = vm.studiesState.collectAsState()
+                val animalsState = vm.animalsState.collectAsState()
+                val inLifeState = vm.inLifeState.collectAsState()
+                val isMutating = vm.isMutating.collectAsState()
+                val hasConfigured = vm.hasConfiguredESignPassword.collectAsState()
+                PreClinLimsTheme(darkTheme = false) {
+                    CompositionLocalProvider(LocalStrings provides EnStrings) {
+                        InLifeScreen(
+                            studiesState = studiesState.value,
+                            animalsState = animalsState.value,
+                            inLifeState = inLifeState.value,
+                            preselectedStudyId = studies.first().id,
+                            preselectedAnimalId = targetAnimal.id,
+                            isMutating = isMutating.value,
+                            operatorName = "Demo 研究员",
+                            operatorId = "demo_local_user",
+                            expectedUsernameHint = vm.expectedESignUsernameHint(),
+                            needsPasswordSetup = !hasConfigured.value,
+                            onAuthenticateESign = vm::authenticateESignCredential,
+                            onCaptureWeight = vm::captureBodyWeight,
+                            onCaptureDailyVitals = vm::captureDailyVitals,
+                            onCaptureObservation = vm::captureClinicalObservation,
+                            onCaptureDosing = vm::captureDosingExecution,
+                            onSignOffRecord = vm::signOffInLifeRecord,
+                            onGoToStudies = {},
+                        )
+                    }
+                }
+            }
+
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("inlife_lazy_column")
+                .performScrollToNode(hasTestTag("daily_vitals_entry_form"))
+
+            // 1. Verify linked Firestore Animal ID is displayed on the form
+            composeTestRule.onNodeWithTag("vitals_animal_id_link").assertIsDisplayed()
+            composeTestRule.onNode(
+                hasText(targetAnimal.id, substring = true) and hasAnyAncestor(hasTestTag("vitals_animal_id_link")),
+            ).assertIsDisplayed()
+
+            // 2. Enter body weight, food intake, and observed clinical symptoms + severity
+            composeTestRule.onNodeWithTag("input_vitals_study_day").performTextReplacement("26")
+            composeTestRule.onNodeWithTag("input_body_weight").performTextReplacement("212.5")
+            composeTestRule.onNodeWithTag("input_vitals_food_given").performTextReplacement("48.0")
+            composeTestRule.onNodeWithTag("input_vitals_food_remaining").performTextReplacement("19.5")
+
+            composeTestRule.onNodeWithTag("vitals_obs_category_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("vitals_obs_category_option_2").performClick()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("input_vitals_obs_finding").performTextReplacement("Mild Piloerection")
+            composeTestRule.onNodeWithTag("vitals_severity_MODERATE").performClick()
+            composeTestRule.onNodeWithTag("input_vitals_notes").performTextReplacement("Cage-side symptom check")
+
+            composeTestRule.onNodeWithTag("inlife_lazy_column")
+                .performScrollToNode(hasTestTag("submit_weight_button"))
+            composeTestRule.onNodeWithTag("submit_weight_button").assertIsEnabled().performClick()
+            composeTestRule.waitForIdle()
+
+            // 3. Complete 21 CFR Part 11 E-Sign
+            composeTestRule.onNodeWithTag("glp_esign_dialog").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("esign_username_input").performScrollTo().performTextInput("demo")
+            composeTestRule.onNodeWithTag("esign_password_input").performScrollTo().performTextInput("demo")
+            composeTestRule.onNodeWithTag("esign_attest_checkbox").performScrollTo().performClick()
+            composeTestRule.onNodeWithTag("confirm_esign_button").performClick()
+            advanceUntilIdle()
+            composeTestRule.waitForIdle()
+
+            // 4. Verify saved record linked to targetAnimal.id contains weight, food intake, and clinical symptoms
+            val records = demoRepo.observeInLifeRecords("demo_local_user").first()
+            assertEquals(initialRecordsCount + 1, records.size)
+            val saved = records.first { it.animalId == targetAnimal.id && it.studyDay == 26L }
+            assertEquals(targetAnimal.id, saved.animalId)
+            assertEquals(targetAnimal.animalCode, saved.animalCode)
+            assertEquals(212.5, saved.bodyWeightG, 0.01)
+            assertEquals(48.0, saved.foodGivenG, 0.01)
+            assertEquals(19.5, saved.foodRemainingG, 0.01)
+            assertEquals(28.5, saved.computedFoodConsumedG, 0.01)
+            assertEquals(EnStrings.obsCategories[2], saved.obsCategory)
+            assertEquals("Mild Piloerection", saved.obsFinding)
+            assertEquals(ObsSeverity.MODERATE.code, saved.obsSeverity)
+            assertEquals("Cage-side symptom check", saved.notes)
+            assertEquals("demo", saved.signedByUsername)
+            assertTrue(saved.signedAt != null)
+
+            // 5. Verify GLP Audit Log captures the combined clinical snapshot & symptom summary
+            val logs = demoRepo.observeAuditLogs("demo_local_user").first()
+            assertEquals(initialLogsCount + 1, logs.size)
+            val audit = logs.first()
+            assertTrue(audit.summary.contains("Mild Piloerection"))
+            assertTrue(audit.afterData.contains("Symptom=Mild Piloerection"))
+            assertTrue(audit.afterData.contains("Severity=MODERATE"))
+
+            collectJob.cancel()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `adaptive layout breakpoints, viewport presets, and free ui scaling dialog work across form factors`() {
+        val compact = computeAdaptiveLayoutSpec(360.dp, 780.dp, ViewportPreset.PHONE_COMPACT, 1.0f)
+        assertEquals(WindowWidthTier.COMPACT, compact.widthTier)
+        assertEquals(NavChromeType.BOTTOM_BAR, compact.navChrome)
+        assertEquals(2, compact.kpiColumns)
+        assertEquals(2, compact.quickActionColumns)
+        assertEquals(1, compact.studyGridColumns)
+        assertFalse(compact.isTwoPane)
+
+        val ipadPortrait = computeAdaptiveLayoutSpec(768.dp, 1024.dp, ViewportPreset.IPAD_PORTRAIT, 1.0f)
+        assertEquals(WindowWidthTier.MEDIUM, ipadPortrait.widthTier)
+        assertEquals(NavChromeType.NAV_RAIL, ipadPortrait.navChrome)
+        assertEquals(2, ipadPortrait.kpiColumns)
+        assertEquals(3, ipadPortrait.quickActionColumns)
+        assertEquals(2, ipadPortrait.studyGridColumns)
+        assertFalse(ipadPortrait.isTwoPane)
+
+        val expanded = computeAdaptiveLayoutSpec(900.dp, 700.dp, ViewportPreset.AUTO, 0.9f)
+        assertEquals(WindowWidthTier.EXPANDED, expanded.widthTier)
+        assertEquals(NavChromeType.NAV_RAIL, expanded.navChrome)
+        assertEquals(4, expanded.kpiColumns)
+        assertEquals(4, expanded.quickActionColumns)
+        assertEquals(2, expanded.studyGridColumns)
+        assertTrue(expanded.isTwoPane)
+
+        val ipadPro = computeAdaptiveLayoutSpec(1194.dp, 834.dp, ViewportPreset.IPAD_PRO_LANDSCAPE, 1.15f)
+        assertEquals(WindowWidthTier.WIDE_TABLET, ipadPro.widthTier)
+        assertEquals(NavChromeType.IPAD_SIDEBAR, ipadPro.navChrome)
+        assertEquals(4, ipadPro.kpiColumns)
+        assertEquals(4, ipadPro.quickActionColumns)
+        assertEquals(3, ipadPro.studyGridColumns)
+        assertTrue(ipadPro.isTwoPane)
+        assertTrue(ipadPro.isWideTablet)
+        assertTrue(ipadPro.canShowSideBySideAuth)
+
+        // Narrow tall portrait (e.g. 598x1495dp) must not squish into cramped two-pane even with wide preset
+        val narrowTall = computeAdaptiveLayoutSpec(598.dp, 1495.dp, ViewportPreset.DESKTOP_WIDE, 1.15f)
+        assertFalse(narrowTall.isTwoPane)
+        assertFalse(narrowTall.canShowSideBySideAuth)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = AppPreferences(context)
+        prefs.saveViewportPreset(ViewportPreset.IPAD_PRO_LANDSCAPE)
+        prefs.saveUiScale(1.15f)
+        prefs.saveOrientationMode(ScreenOrientationMode.LANDSCAPE)
+        assertEquals(ViewportPreset.IPAD_PRO_LANDSCAPE, prefs.loadViewportPreset())
+        assertEquals(1.15f, prefs.loadUiScale(), 0.01f)
+        assertEquals(ScreenOrientationMode.LANDSCAPE, prefs.loadOrientationMode())
+
+        // Clamp bounds check
+        prefs.saveUiScale(2.5f)
+        assertEquals(AppPreferences.MAX_UI_SCALE, prefs.loadUiScale(), 0.01f)
+        prefs.saveUiScale(0.2f)
+        assertEquals(AppPreferences.MIN_UI_SCALE, prefs.loadUiScale(), 0.01f)
+
+        val presetState = mutableStateOf(ViewportPreset.AUTO)
+        val scaleState = mutableStateOf(1.0f)
+        composeTestRule.setContent {
+            PreClinLimsTheme(darkTheme = false) {
+                CompositionLocalProvider(
+                    LocalStrings provides EnStrings,
+                    LocalAdaptiveSpec provides ipadPro,
+                ) {
+                    DisplayScaleDialog(
+                        viewportPreset = presetState.value,
+                        onViewportPresetChange = { presetState.value = it },
+                        uiScale = scaleState.value,
+                        onUiScaleChange = { scaleState.value = it },
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("display_scale_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("viewport_preset_IPAD_PRO_LANDSCAPE").performScrollTo().performClick()
+        assertEquals(ViewportPreset.IPAD_PRO_LANDSCAPE, presetState.value)
+
+        composeTestRule.onNodeWithTag("ui_scale_step_115").performScrollTo().performClick()
+        assertEquals(1.15f, scaleState.value, 0.01f)
+
+        composeTestRule.onNodeWithTag("ui_scale_reset_button").performScrollTo().performClick()
+        assertEquals(ViewportPreset.AUTO, presetState.value)
+        assertEquals(1.0f, scaleState.value, 0.01f)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `commercial self registration persists local account, provisions organization, and authenticates esign`() = runTest {
+        val mainDispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(mainDispatcher)
+        try {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val prefs = AppPreferences(context)
+            var signedInAccount: LocalRegisteredAccount? = null
+
+            composeTestRule.setContent {
+                PreClinLimsTheme(darkTheme = false) {
+                    CompositionLocalProvider(LocalStrings provides EnStrings) {
+                        AuthScreen(
+                            themeMode = AppThemeMode.LIGHT,
+                            onThemeModeChange = {},
+                            language = AppLanguage.EN,
+                            onLanguageChange = {},
+                            onDemoSignIn = {},
+                            onAuthSuccess = {},
+                            onLocalAccountSignIn = { signedInAccount = it },
+                        )
+                    }
+                }
+            }
+
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("auth_tab_register").performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("register_display_name_input").performScrollTo().performTextInput("Dr. Alice Chen")
+            composeTestRule.onNodeWithTag("register_email_input").performScrollTo().performTextInput("alice@novapharm.io")
+            composeTestRule.onNodeWithTag("register_username_input").performScrollTo().performTextInput("alicechen")
+            composeTestRule.onNodeWithTag("register_password_input").performScrollTo().performTextInput("glp2026")
+            composeTestRule.onNodeWithTag("register_job_title_input").performScrollTo().performTextInput("Principal Investigator")
+            composeTestRule.onNodeWithTag("register_dept_input").performScrollTo().performTextInput("DMPK & Toxicology")
+            composeTestRule.onNodeWithTag("auth_org_name_input").performScrollTo().performTextInput("NovaPharm BioLabs")
+            composeTestRule.onNodeWithTag("auth_org_code_input").performScrollTo().performTextInput("NOVA-GLP")
+            composeTestRule.onNodeWithTag("auth_plan_ENTERPRISE").performScrollTo().performClick()
+            composeTestRule.onNodeWithTag("auth_register_submit_button").performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+
+            val created = requireNotNull(signedInAccount)
+            assertEquals("alicechen", created.username)
+            assertEquals("NovaPharm BioLabs", created.defaultOrgName)
+            assertEquals("NOVA-GLP", created.defaultOrgCode)
+            assertEquals(OrgPlanTier.ENTERPRISE.code, created.defaultPlanTier)
+            assertTrue(prefs.loadLocalAccounts().any { it.username == "alicechen" })
+
+            // Boot workspace with the newly registered commercial account
+            val repo = DemoLimsRepository(initialAccount = created)
+            val vm = LimsViewModel(
+                repository = repo,
+                currentUserId = created.userId,
+                authDisplayName = created.displayName,
+                authEmail = created.email,
+                isDemoMode = true,
+            )
+            val collectJob = launch {
+                launch { vm.profileState.collect() }
+                launch { vm.activeOrganizationState.collect() }
+                launch { vm.orgMembershipsState.collect() }
+                launch { vm.orgMembersState.collect() }
+            }
+            advanceUntilIdle()
+
+            val profile = (vm.profileState.value as UiState.Success).data
+            assertEquals("NovaPharm BioLabs", profile?.activeOrgName)
+            assertEquals(OrgRole.ORG_OWNER.code, profile?.activeOrgRole)
+
+            val activeOrg = (vm.activeOrganizationState.value as UiState.Success).data
+            assertEquals("NovaPharm BioLabs", activeOrg?.name)
+            assertEquals(OrgPlanTier.ENTERPRISE, activeOrg?.parsedPlanTier)
+
+            val verifyOk = vm.authenticateESignCredential("alicechen", "glp2026", "Approve Protocol")
+            assertTrue(verifyOk is ESignVerifyResult.Verified)
+            val verifyBad = vm.authenticateESignCredential("alicechen", "wrongpass", "Approve Protocol")
+            assertTrue(verifyBad is ESignVerifyResult.Failed)
+
+            collectJob.cancel()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `multi tenant organization rbac roles and org management console manage members and workspaces`() = runTest {
+        val mainDispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(mainDispatcher)
+        try {
+            // Verify built-in RBAC matrix across all 6 commercial roles
+            assertTrue(OrgRole.ORG_OWNER.hasPermission(OrgPermission.MANAGE_ORG))
+            assertTrue(OrgRole.ORG_OWNER.hasPermission(OrgPermission.MANAGE_MEMBERS))
+            assertTrue(OrgRole.STUDY_DIRECTOR.hasPermission(OrgPermission.MANAGE_STUDIES))
+            assertFalse(OrgRole.STUDY_DIRECTOR.hasPermission(OrgPermission.MANAGE_MEMBERS))
+            assertTrue(OrgRole.QA_AUDITOR.hasPermission(OrgPermission.ESIGN_APPROVE))
+            assertFalse(OrgRole.QA_AUDITOR.hasPermission(OrgPermission.WRITE_CLINICAL_DATA))
+            assertTrue(OrgRole.RESEARCHER.hasPermission(OrgPermission.WRITE_CLINICAL_DATA))
+            assertFalse(OrgRole.RESEARCHER.hasPermission(OrgPermission.ESIGN_APPROVE))
+            assertTrue(OrgRole.VIVARIUM_TECH.hasPermission(OrgPermission.WRITE_CLINICAL_DATA))
+            assertFalse(OrgRole.VIVARIUM_TECH.hasPermission(OrgPermission.VIEW_AUDIT))
+            assertTrue(OrgRole.VIEWER.hasPermission(OrgPermission.VIEW_AUDIT))
+            assertFalse(OrgRole.VIEWER.hasPermission(OrgPermission.WRITE_CLINICAL_DATA))
+
+            val demoRepo = DemoLimsRepository()
+            val vm = LimsViewModel(
+                repository = demoRepo,
+                currentUserId = "demo_local_user",
+                authDisplayName = "Demo 研究员",
+                authEmail = "demo@preclin-lims.local",
+                isDemoMode = true,
+            )
+            val collectJob = launch {
+                launch { vm.profileState.collect() }
+                launch { vm.activeOrganizationState.collect() }
+                launch { vm.orgMembershipsState.collect() }
+                launch { vm.orgMembersState.collect() }
+                launch { vm.activeOrgRole.collect() }
+                launch { vm.auditLogsState.collect() }
+            }
+            advanceUntilIdle()
+
+            val ipadSpec = computeAdaptiveLayoutSpec(1194.dp, 834.dp, ViewportPreset.IPAD_PRO_LANDSCAPE, 1.0f)
+
+            composeTestRule.setContent {
+                val role = vm.activeOrgRole.collectAsState()
+                val memberships = vm.orgMembershipsState.collectAsState()
+                val activeOrg = vm.activeOrganizationState.collectAsState()
+                val members = vm.orgMembersState.collectAsState()
+                val isMutating = vm.isMutating.collectAsState()
+                val snackbarHostState = remember { SnackbarHostState() }
+
+                PreClinLimsTheme(darkTheme = false) {
+                    CompositionLocalProvider(
+                        LocalStrings provides EnStrings,
+                        LocalAdaptiveSpec provides ipadSpec,
+                    ) {
+                        OrgManagementScreen(
+                            currentUserId = vm.currentUserId,
+                            activeOrgRole = role.value,
+                            orgMembershipsState = memberships.value,
+                            activeOrganizationState = activeOrg.value,
+                            orgMembersState = members.value,
+                            isMutating = isMutating.value,
+                            snackbarHostState = snackbarHostState,
+                            onBack = {},
+                            onCreateOrganization = vm::createOrganization,
+                            onJoinOrganizationByInvite = vm::joinOrganizationByInvite,
+                            onSwitchOrganization = vm::switchActiveOrganization,
+                            onAddMember = vm::addOrInviteOrgMember,
+                            onUpdateMemberRoleAndStatus = vm::updateOrgMemberRoleAndStatus,
+                            onRemoveMember = vm::removeOrgMember,
+                            onRotateInviteCode = vm::rotateOrgInviteCode,
+                        )
+                    }
+                }
+            }
+
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("active_org_hero_card").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("org_builtin_roles_card").performScrollTo().assertIsDisplayed()
+            composeTestRule.onNodeWithTag("org_lazy_column").assertIsDisplayed()
+
+            // 1. Add a new organization member with STUDY_DIRECTOR role
+            composeTestRule.onNodeWithTag("add_org_member_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("add_member_uid_input").performTextInput("bob@preclin-glp.org")
+            composeTestRule.onNodeWithTag("add_member_name_input").performTextInput("Dr. Bob Wu")
+            composeTestRule.onNodeWithTag("add_member_role_STUDY_DIRECTOR").performScrollTo().performClick()
+            composeTestRule.onNodeWithTag("confirm_add_member_button").performClick()
+            advanceUntilIdle()
+            composeTestRule.waitForIdle()
+
+            val membersAfterAdd = demoRepo.observeOrgMembers("org_demo_glp").first()
+            val addedBob = membersAfterAdd.firstOrNull { it.displayName == "Dr. Bob Wu" }
+            assertTrue(addedBob != null)
+            assertEquals(OrgRole.STUDY_DIRECTOR, addedBob!!.parsedRole)
+
+            // 2. Edit member role to QA_AUDITOR and status to SUSPENDED
+            composeTestRule.onNodeWithTag("org_lazy_column")
+                .performScrollToNode(hasTestTag("edit_member_${addedBob.id}"))
+            composeTestRule.onNodeWithTag("edit_member_${addedBob.id}").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("edit_member_role_QA_AUDITOR").performScrollTo().performClick()
+            composeTestRule.onNodeWithTag("edit_member_status_SUSPENDED").performScrollTo().performClick()
+            composeTestRule.onNodeWithTag("confirm_edit_member_button").performClick()
+            advanceUntilIdle()
+            composeTestRule.waitForIdle()
+
+            val updatedBob = demoRepo.observeOrgMembers("org_demo_glp").first().first { it.id == addedBob.id }
+            assertEquals(OrgRole.QA_AUDITOR, updatedBob.parsedRole)
+            assertEquals(OrgMemberStatus.SUSPENDED, updatedBob.parsedStatus)
+
+            // 3. Create a second organization and verify workspace switch + audit logs
+            composeTestRule.onNodeWithTag("open_create_org_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("create_org_name_input").performTextInput("Apex BioResearch")
+            composeTestRule.onNodeWithTag("create_org_code_input").performTextInput("APEX-02")
+            composeTestRule.onNodeWithTag("plan_tier_ENTERPRISE").performClick()
+            composeTestRule.onNodeWithTag("confirm_create_org_button").performClick()
+            advanceUntilIdle()
+            composeTestRule.waitForIdle()
+
+            val membershipsAfterCreate = demoRepo.observeUserOrgMemberships("demo_local_user").first()
+            assertEquals(2, membershipsAfterCreate.size)
+            assertTrue(membershipsAfterCreate.any { it.orgName == "Apex BioResearch" })
+
+            val activeOrgAfterCreate = (vm.activeOrganizationState.value as UiState.Success).data
+            assertEquals("Apex BioResearch", activeOrgAfterCreate?.name)
+
+            val orgAuditLogs = demoRepo.observeAuditLogs("demo_local_user").first()
+                .filter { it.category == AuditCategory.ORGANIZATION.code }
+            assertTrue(orgAuditLogs.size >= 3)
+
+            // 4. Switch back to demo org via chip
+            composeTestRule.onNodeWithTag("switch_org_org_demo_glp").performScrollTo().performClick()
+            advanceUntilIdle()
+            composeTestRule.waitForIdle()
+            assertEquals("PreClin GLP Labs", (vm.activeOrganizationState.value as UiState.Success).data?.name)
+
+            collectJob.cancel()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 }
+

@@ -41,6 +41,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,9 +82,12 @@ import com.example.data.model.InLifeRecord
 import com.example.data.model.InLifeRecordType
 import com.example.data.model.ObsSeverity
 import com.example.data.model.StudyStatus
+import com.example.ui.adaptive.DisplayScaleSpecControl
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppThemeMode
 import com.example.ui.i18n.LocalStrings
+import com.example.ui.i18n.ScreenOrientationMode
+import com.example.ui.i18n.ViewportPreset
 import com.example.ui.theme.LabMonoTextStyle
 import com.example.ui.theme.LabSemanticColors
 import com.google.firebase.Timestamp
@@ -119,6 +123,12 @@ fun AppearanceSettingsCard(
     language: AppLanguage,
     onLanguageChange: (AppLanguage) -> Unit,
     modifier: Modifier = Modifier,
+    viewportPreset: ViewportPreset = ViewportPreset.AUTO,
+    onViewportPresetChange: ((ViewportPreset) -> Unit)? = null,
+    uiScale: Float = 1.0f,
+    onUiScaleChange: ((Float) -> Unit)? = null,
+    orientationMode: ScreenOrientationMode = ScreenOrientationMode.AUTO,
+    onOrientationModeChange: ((ScreenOrientationMode) -> Unit)? = null,
 ) {
     val strings = LocalStrings.current
     Card(
@@ -221,6 +231,18 @@ fun AppearanceSettingsCard(
                         )
                     }
                 }
+            }
+
+            if (onViewportPresetChange != null && onUiScaleChange != null) {
+                HorizontalDivider()
+                DisplayScaleSpecControl(
+                    viewportPreset = viewportPreset,
+                    onViewportPresetChange = onViewportPresetChange,
+                    uiScale = uiScale,
+                    onUiScaleChange = onUiScaleChange,
+                    orientationMode = orientationMode,
+                    onOrientationModeChange = onOrientationModeChange,
+                )
             }
         }
     }

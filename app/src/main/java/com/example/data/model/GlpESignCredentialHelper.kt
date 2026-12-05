@@ -81,6 +81,7 @@ object GlpESignCredentialHelper {
             val trimmed = raw?.trim()?.lowercase().orEmpty()
             if (trimmed.isNotEmpty()) add(trimmed)
         }
+        addCandidate(profile?.localUsername)
         addCandidate(profile?.email)
         addCandidate(profile?.email?.substringBefore('@')?.takeIf { it.isNotBlank() && profile.email.contains('@') })
         addCandidate(profile?.displayName)
@@ -119,12 +120,13 @@ object GlpESignCredentialHelper {
         currentUserId: String,
         isDemoMode: Boolean,
     ): String {
-        if (isDemoMode || currentUserId == "demo_local_user") return "demo"
+        profile?.localUsername?.takeIf { it.isNotBlank() }?.let { return it }
+        if (currentUserId == "demo_local_user" || (isDemoMode && profile?.email?.contains("demo") == true)) return "demo"
         return profile?.email?.takeIf { it.isNotBlank() }
             ?: authEmail.takeIf { it.isNotBlank() }
             ?: profile?.displayName?.takeIf { it.isNotBlank() }
             ?: authDisplayName.takeIf { it.isNotBlank() }
-            ?: currentUserId
+            ?: if (isDemoMode) "demo" else currentUserId
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }

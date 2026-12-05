@@ -8,6 +8,12 @@ import com.example.data.model.ClinPathSample
 import com.example.data.model.ESignSubmissionMetadata
 import com.example.data.model.InLifeRecord
 import com.example.data.model.LabProfile
+import com.example.data.model.OrgMember
+import com.example.data.model.OrgMemberStatus
+import com.example.data.model.OrgMembershipSummary
+import com.example.data.model.OrgPlanTier
+import com.example.data.model.OrgRole
+import com.example.data.model.Organization
 import com.example.data.model.Study
 import com.example.data.model.StudyStatus
 import com.example.data.model.TestArticle
@@ -22,9 +28,75 @@ interface LimsDataSource {
     fun observeTestArticles(userId: String): Flow<List<TestArticle>>
     fun observeAuditLogs(userId: String): Flow<List<AuditLog>>
 
+    // Multi-Tenant Commercial Organizations & Role Management
+    fun observeUserOrgMemberships(userId: String): Flow<List<OrgMembershipSummary>>
+    fun observeOrganization(orgId: String): Flow<Organization?>
+    fun observeOrgMembers(orgId: String): Flow<List<OrgMember>>
+
     suspend fun ensureUserProfile(userId: String, displayName: String, email: String): Result<Unit>
     suspend fun updateProfileRole(userId: String, displayName: String, roleTitle: String, department: String): Result<Unit>
     suspend fun configureESignCredential(userId: String, saltHex: String, passwordHashHex: String): Result<Unit>
+
+    suspend fun createOrganization(
+        userId: String,
+        displayName: String,
+        email: String,
+        department: String,
+        orgName: String,
+        orgCode: String,
+        planTier: OrgPlanTier,
+        operatorName: String,
+    ): Result<Organization>
+
+    suspend fun joinOrganizationByInvite(
+        userId: String,
+        displayName: String,
+        email: String,
+        department: String,
+        inviteCode: String,
+        operatorName: String,
+    ): Result<Organization>
+
+    suspend fun switchActiveOrganization(
+        userId: String,
+        orgId: String,
+        operatorName: String,
+    ): Result<Unit>
+
+    suspend fun addOrInviteOrgMember(
+        userId: String,
+        orgId: String,
+        memberUserId: String,
+        displayName: String,
+        email: String,
+        role: OrgRole,
+        department: String,
+        operatorName: String,
+    ): Result<String>
+
+    suspend fun updateOrgMemberRoleAndStatus(
+        userId: String,
+        orgId: String,
+        memberId: String,
+        newRole: OrgRole,
+        newStatus: OrgMemberStatus,
+        newDepartment: String,
+        operatorName: String,
+    ): Result<Unit>
+
+    suspend fun removeOrgMember(
+        userId: String,
+        orgId: String,
+        memberId: String,
+        operatorName: String,
+    ): Result<Unit>
+
+    suspend fun rotateOrgInviteCode(
+        userId: String,
+        orgId: String,
+        defaultRole: OrgRole,
+        operatorName: String,
+    ): Result<String>
 
     suspend fun createStudy(userId: String, study: Study, operatorName: String): Result<String>
     suspend fun updateStudyStatus(userId: String, study: Study, newStatus: StudyStatus, reason: String, operatorName: String): Result<Unit>

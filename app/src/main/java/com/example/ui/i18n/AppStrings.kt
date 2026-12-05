@@ -12,8 +12,13 @@ import com.example.data.model.CoaStatus
 import com.example.data.model.GlpStatus
 import com.example.data.model.InLifeRecordType
 import com.example.data.model.ObsSeverity
+import com.example.data.model.OrgMemberStatus
+import com.example.data.model.OrgPermission
+import com.example.data.model.OrgPlanTier
+import com.example.data.model.OrgRole
 import com.example.data.model.StudyStatus
 import com.example.data.model.StudyType
+import com.example.ui.adaptive.WindowWidthTier
 
 interface AppStrings {
     val isEnglish: Boolean
@@ -707,6 +712,24 @@ interface AppStrings {
     val submitVitalsBtn: String
     val weightAndFoodDetailFmt: String
     val eSignSubmitVitalsSummaryFmt: String
+    val dailyVitalsLinkedAnimalFmt: String
+    val dailyVitalsObsCategoryLabel: String
+    val dailyVitalsObsSymptomLabel: String
+    val dailyVitalsObsSymptomHint: String
+    val dailyVitalsObsPresetCd: String
+    val dailyVitalsSymptomDetailFmt: String
+    val dailyVitalsSummarySymptomFmt: String
+    fun severityShort(s: ObsSeverity): String = if (isEnglish) when (s) {
+        ObsSeverity.NONE -> "None"
+        ObsSeverity.MILD -> "Mild"
+        ObsSeverity.MODERATE -> "Mod"
+        ObsSeverity.SEVERE -> "Sev"
+    } else when (s) {
+        ObsSeverity.NONE -> "无异常"
+        ObsSeverity.MILD -> "轻度"
+        ObsSeverity.MODERATE -> "中度"
+        ObsSeverity.SEVERE -> "重度"
+    }
     // Inline ML Kit QR / Barcode Data Entry Auto-Fill
     val scanSubjectBtn: String
     val scanSubjectDialogTitle: String
@@ -720,6 +743,130 @@ interface AppStrings {
     val scanDialogQuickTagLabel: String
     val scanDialogNoBarcodeInPhoto: String
     val scanDialogCloseBtn: String
+
+    // Adaptive Display Spec & UI Scaling
+    val displaySpecTitle: String
+    val uiScaleLabel: String
+    val displayResetBtn: String
+    val displaySpecOpenBtn: String
+    val orientationLabel: String
+    val orientationAuto: String
+    val orientationPortrait: String
+    val orientationLandscape: String
+
+    // Commercial Self-Service Registration & Multi-Tenant Account Auth
+    val authTabSignIn: String
+    val authTabRegister: String
+    val authQuickAccessSubtitle: String
+    val authDemoOrLocalHint: String
+    val authSavedAccountsLabel: String
+    val authRegisterTitle: String
+    val authRegisterSubtitle: String
+    val authEmailLabel: String
+    val authJobTitleLabel: String
+    val authDeptLabel: String
+    val authOrgSetupTitle: String
+    val authOrgCreateOption: String
+    val authOrgJoinOption: String
+    val authOrgNameLabel: String
+    val authOrgCodeLabel: String
+    val authOrgPlanLabel: String
+    val authInviteCodeLabel: String
+    val authRegisterSubmitBtn: String
+    val authRegisterErrFields: String
+    val authRegisterErrPasswordShort: String
+    val authRegisterErrInviteBlank: String
+    val authRegisterErrDuplicateUser: String
+    val authLocalAccountBannerFmt: String
+
+    // Commercial Organization & Built-In Role Console
+    val orgConsoleTitle: String
+    val orgConsoleSub: String
+    val navOrgShort: String
+    val quickOrgTitle: String
+    val quickOrgSub: String
+    val orgNoOrgTitle: String
+    val orgNoOrgSub: String
+    val orgCreateNewBtn: String
+    val orgJoinByInviteBtn: String
+    val orgSwitchLabel: String
+    val orgActiveBadge: String
+    val orgInviteCodePrefix: String
+    val orgCopyInviteCd: String
+    val orgInviteCopiedMsgFmt: String
+    val orgRotateInviteBtn: String
+    val orgRotateInviteDialogTitle: String
+    val orgRotateDefaultRoleLabel: String
+    val orgSeatsCountFmt: String
+    val orgMembersTitle: String
+    val orgAddMemberBtn: String
+    val orgAddMemberTitle: String
+    val orgMemberEmailOrUidLabel: String
+    val orgMemberNameLabel: String
+    val orgMemberRoleLabel: String
+    val orgEditMemberTitleFmt: String
+    val orgMemberStatusLabelText: String
+    val orgRemoveMemberBtn: String
+    val orgRemoveMemberConfirmFmt: String
+    val orgOwnerReadOnlyNotice: String
+    val orgBuiltinRolesTitle: String
+    val orgBuiltinRolesSub: String
+    val orgCurrentRoleBadgeFmt: String
+    val orgNoOrgPromptTitle: String
+    val orgNoOrgPromptSub: String
+    val orgOpenConsoleBtn: String
+
+    fun viewportPresetLabel(preset: ViewportPreset): String = if (isEnglish) when (preset) {
+        ViewportPreset.AUTO -> "Auto Fit"
+        ViewportPreset.PHONE_COMPACT -> "Phone (360dp)"
+        ViewportPreset.PHONE_LARGE -> "Phone Pro (430dp)"
+        ViewportPreset.IPAD_PORTRAIT -> "iPad Portrait (768dp)"
+        ViewportPreset.IPAD_PRO_LANDSCAPE -> "iPad Pro (1194dp)"
+        ViewportPreset.DESKTOP_WIDE -> "Widescreen (1366dp)"
+    } else when (preset) {
+        ViewportPreset.AUTO -> "自适应全屏"
+        ViewportPreset.PHONE_COMPACT -> "手机标准 (360dp)"
+        ViewportPreset.PHONE_LARGE -> "大屏手机 (430dp)"
+        ViewportPreset.IPAD_PORTRAIT -> "iPad 竖屏 (768dp)"
+        ViewportPreset.IPAD_PRO_LANDSCAPE -> "iPad 横屏 (1194dp)"
+        ViewportPreset.DESKTOP_WIDE -> "宽屏桌面 (1366dp)"
+    }
+
+    fun layoutTierLabel(tier: WindowWidthTier): String = if (isEnglish) when (tier) {
+        WindowWidthTier.COMPACT -> "Compact Mobile"
+        WindowWidthTier.MEDIUM -> "Large / Small Tablet"
+        WindowWidthTier.EXPANDED -> "iPad Split-View"
+        WindowWidthTier.WIDE_TABLET -> "iPad Pro / Desktop"
+    } else when (tier) {
+        WindowWidthTier.COMPACT -> "紧凑手机视图"
+        WindowWidthTier.MEDIUM -> "折叠屏 / 小平板"
+        WindowWidthTier.EXPANDED -> "iPad 双栏分屏"
+        WindowWidthTier.WIDE_TABLET -> "iPad Pro / 桌面宽屏"
+    }
+
+    fun orgRoleLabel(role: OrgRole): String = if (isEnglish) role.labelEn else role.labelZh
+
+    fun orgPlanLabel(tier: OrgPlanTier): String = if (isEnglish) tier.labelEn else tier.labelZh
+
+    fun orgMemberStatusLabel(status: OrgMemberStatus): String = if (isEnglish) status.labelEn else status.labelZh
+
+    fun orgPermissionLabel(perm: OrgPermission): String = if (isEnglish) when (perm) {
+        OrgPermission.MANAGE_ORG -> "Manage Organization"
+        OrgPermission.MANAGE_MEMBERS -> "Manage Members & Roles"
+        OrgPermission.MANAGE_STUDIES -> "Create / Lock Studies"
+        OrgPermission.WRITE_CLINICAL_DATA -> "Write Clinical Data"
+        OrgPermission.ESIGN_APPROVE -> "21 CFR Part 11 E-Sign"
+        OrgPermission.VIEW_AUDIT -> "View GLP Audit Trail"
+        OrgPermission.EXPORT_REPORTS -> "Export Reports"
+    } else when (perm) {
+        OrgPermission.MANAGE_ORG -> "组织设置与套餐管理"
+        OrgPermission.MANAGE_MEMBERS -> "成员与角色权限分配"
+        OrgPermission.MANAGE_STUDIES -> "实验专题建库与锁库"
+        OrgPermission.WRITE_CLINICAL_DATA -> "在体/临检数据采集录入"
+        OrgPermission.ESIGN_APPROVE -> "21 CFR Part 11 电子签核"
+        OrgPermission.VIEW_AUDIT -> "查看不可篡改审计追踪"
+        OrgPermission.EXPORT_REPORTS -> "导出 GLP 合规报表"
+    }
 
     fun studyType(t: StudyType): String = if (isEnglish) when (t) {
         StudyType.TOX -> "Toxicology (TOX)"
@@ -804,6 +951,7 @@ interface AppStrings {
         AuditCategory.CLINPATH -> "ClinPath"
         AuditCategory.TEST_ARTICLE -> "Test Article"
         AuditCategory.E_SIGN -> "E-Sign"
+        AuditCategory.ORGANIZATION -> "Organization"
     } else c.labelZh
 
     fun auditAction(a: AuditAction): String = if (isEnglish) when (a) {
@@ -1468,6 +1616,13 @@ object ZhStrings : AppStrings {
     override val submitVitalsBtn = "保存每日体征至 Firestore (需电子签名)"
     override val weightAndFoodDetailFmt = "体重 %sg · 投喂 %sg / 剩料 %sg (净摄食 %sg)"
     override val eSignSubmitVitalsSummaryFmt = "每日体征采数：Day %d · 体重 %.1fg · 净摄食 %.1fg%s"
+    override val dailyVitalsLinkedAnimalFmt = "ID: %s"
+    override val dailyVitalsObsCategoryLabel = "系统"
+    override val dailyVitalsObsSymptomLabel = "临床症状观察"
+    override val dailyVitalsObsSymptomHint = "正常或输入症状"
+    override val dailyVitalsObsPresetCd = "选择标准症状词库"
+    override val dailyVitalsSymptomDetailFmt = "症状：[%s] %s (%s)"
+    override val dailyVitalsSummarySymptomFmt = " · 症状：%s (%s)"
     override val scanSubjectBtn = "扫码填充ID"
     override val scanSubjectDialogTitle = "扫码识别受试动物"
     override val scanSubjectDialogSub = "使用 ML Kit 识别笼牌二维码或 1D/2D 条码，自动填充当前表单的动物编号与研究项目"
@@ -1480,6 +1635,72 @@ object ZhStrings : AppStrings {
     override val scanDialogQuickTagLabel = "快速点选队列标签验证："
     override val scanDialogNoBarcodeInPhoto = "所选图片中未检测到二维码或条形码"
     override val scanDialogCloseBtn = "关闭"
+    override val displaySpecTitle = "屏幕规格与界面自由缩放"
+    override val uiScaleLabel = "界面自由缩放比例"
+    override val displayResetBtn = "重置默认"
+    override val displaySpecOpenBtn = "分辨率 / iPad 适配"
+    override val orientationLabel = "屏幕方向"
+    override val orientationAuto = "自动"
+    override val orientationPortrait = "竖屏"
+    override val orientationLandscape = "横屏"
+    override val authTabSignIn = "账号登录"
+    override val authTabRegister = "注册商业账号"
+    override val authQuickAccessSubtitle = "支持机构账号或 Demo 体验账号登录"
+    override val authDemoOrLocalHint = "支持内置 Demo (demo / demo) 或您自注册的企业组织账号"
+    override val authSavedAccountsLabel = "已注册商业账号快捷填充："
+    override val authRegisterTitle = "注册商业组织与个人账号"
+    override val authRegisterSubtitle = "创建您的独立实验室账号，同时初始化所属组织机构或通过邀请码加入团队"
+    override val authEmailLabel = "工作邮箱 (Work Email) *"
+    override val authJobTitleLabel = "岗位职称 (如 Study Director)"
+    override val authDeptLabel = "所属部门 / 实验室"
+    override val authOrgSetupTitle = "组织机构归属配置："
+    override val authOrgCreateOption = "创建新组织机构"
+    override val authOrgJoinOption = "通过邀请码加入"
+    override val authOrgNameLabel = "组织机构名称 *"
+    override val authOrgCodeLabel = "组织机构代码 (如 BIO-CRO-01) *"
+    override val authOrgPlanLabel = "商业版本套餐："
+    override val authInviteCodeLabel = "组织邀请码 (如 PRECLIN-2026) *"
+    override val authRegisterSubmitBtn = "完成注册并进入工作台"
+    override val authRegisterErrFields = "请完整填写姓名、邮箱、账号以及组织机构信息"
+    override val authRegisterErrPasswordShort = "登录密码至少需要 4 位字符"
+    override val authRegisterErrInviteBlank = "请输入有效的组织邀请码"
+    override val authRegisterErrDuplicateUser = "该账号或邮箱已注册，请直接登录或更换用户名"
+    override val authLocalAccountBannerFmt = "商业企业沙盒 (%s · %s · %s)"
+    override val orgConsoleTitle = "组织架构与角色权限管理"
+    override val orgConsoleSub = "多租户机构隔离 · 邀请码团队协作 · 内置角色与权限矩阵"
+    override val navOrgShort = "组织角色"
+    override val quickOrgTitle = "组织与角色"
+    override val quickOrgSub = "机构/权限/邀请"
+    override val orgNoOrgTitle = "尚未加入商业组织机构"
+    override val orgNoOrgSub = "立即创建您的实验室组织（成为组织管理员），或输入团队邀请码加入现有机构。"
+    override val orgCreateNewBtn = "创建新组织"
+    override val orgJoinByInviteBtn = "邀请码加入"
+    override val orgSwitchLabel = "切换当前所属组织："
+    override val orgActiveBadge = "当前组织"
+    override val orgInviteCodePrefix = "团队邀请码: "
+    override val orgCopyInviteCd = "复制邀请码"
+    override val orgInviteCopiedMsgFmt = "已复制邀请码：%s"
+    override val orgRotateInviteBtn = "轮换邀请码"
+    override val orgRotateInviteDialogTitle = "轮换组织邀请码与默认角色"
+    override val orgRotateDefaultRoleLabel = "新成员通过邀请码加入时的默认角色："
+    override val orgSeatsCountFmt = "%d / %d 席位"
+    override val orgMembersTitle = "组织成员与角色管理"
+    override val orgAddMemberBtn = "添加/邀请成员"
+    override val orgAddMemberTitle = "添加组织成员与分配角色"
+    override val orgMemberEmailOrUidLabel = "成员邮箱或用户 ID *"
+    override val orgMemberNameLabel = "成员姓名 *"
+    override val orgMemberRoleLabel = "分配内置角色："
+    override val orgEditMemberTitleFmt = "管理成员角色与状态 (%s)"
+    override val orgMemberStatusLabelText = "成员账号状态："
+    override val orgRemoveMemberBtn = "移出该组织"
+    override val orgRemoveMemberConfirmFmt = "确认将成员 %s 从当前组织中移出？"
+    override val orgOwnerReadOnlyNotice = "仅「组织管理员 (Owner)」可修改成员角色、停用账号或轮换邀请码。"
+    override val orgBuiltinRolesTitle = "内置商业角色与权限矩阵 (RBAC)"
+    override val orgBuiltinRolesSub = "6 大预临床合规标准角色，精细控制数据采集、专题管理、电子签核与审计权限"
+    override val orgCurrentRoleBadgeFmt = "我的当前角色：%s"
+    override val orgNoOrgPromptTitle = "完善商业组织机构配置"
+    override val orgNoOrgPromptSub = "您当前尚未绑定组织机构，点击进入组织中心创建新机构或加入团队。"
+    override val orgOpenConsoleBtn = "前往组织管理"
 }
 
 object EnStrings : AppStrings {
@@ -2133,6 +2354,13 @@ object EnStrings : AppStrings {
     override val submitVitalsBtn = "Save Daily Vitals to Firestore (E-Sign)"
     override val weightAndFoodDetailFmt = "Wt %sg · Given %sg / Rem %sg (Consumed %sg)"
     override val eSignSubmitVitalsSummaryFmt = "Daily Vitals: Day %d · Wt %.1fg · Food %.1fg%s"
+    override val dailyVitalsLinkedAnimalFmt = "ID: %s"
+    override val dailyVitalsObsCategoryLabel = "System"
+    override val dailyVitalsObsSymptomLabel = "Clinical Symptom"
+    override val dailyVitalsObsSymptomHint = "Normal or enter finding"
+    override val dailyVitalsObsPresetCd = "Pick standard symptom"
+    override val dailyVitalsSymptomDetailFmt = "Symptom: [%s] %s (%s)"
+    override val dailyVitalsSummarySymptomFmt = " · Symptom: %s (%s)"
     override val scanSubjectBtn = "Scan QR / Barcode"
     override val scanSubjectDialogTitle = "Scan Animal QR / Barcode"
     override val scanSubjectDialogSub = "Use ML Kit to read cage QR codes or 1D/2D barcodes and auto-fill the active form's Subject ID"
@@ -2145,6 +2373,72 @@ object EnStrings : AppStrings {
     override val scanDialogQuickTagLabel = "Quick-scan cohort tag:"
     override val scanDialogNoBarcodeInPhoto = "No QR code or barcode detected in selected image"
     override val scanDialogCloseBtn = "Close"
+    override val displaySpecTitle = "Display Resolution & UI Scale"
+    override val uiScaleLabel = "Free UI Zoom Scale"
+    override val displayResetBtn = "Reset"
+    override val displaySpecOpenBtn = "Screen Spec / iPad"
+    override val orientationLabel = "Orientation"
+    override val orientationAuto = "Auto"
+    override val orientationPortrait = "Portrait"
+    override val orientationLandscape = "Landscape"
+    override val authTabSignIn = "Sign In"
+    override val authTabRegister = "Register Account"
+    override val authQuickAccessSubtitle = "Sign in with Demo or self-registered commercial account"
+    override val authDemoOrLocalHint = "Supports Demo (demo / demo) or your self-registered organization account"
+    override val authSavedAccountsLabel = "Saved Commercial Accounts:"
+    override val authRegisterTitle = "Commercial Account Registration"
+    override val authRegisterSubtitle = "Create your operator account and provision an organization or join via invite code"
+    override val authEmailLabel = "Work Email *"
+    override val authJobTitleLabel = "Job Title (e.g. Study Director)"
+    override val authDeptLabel = "Department / Lab"
+    override val authOrgSetupTitle = "Organization Provisioning:"
+    override val authOrgCreateOption = "Create Organization"
+    override val authOrgJoinOption = "Join via Invite Code"
+    override val authOrgNameLabel = "Organization Name *"
+    override val authOrgCodeLabel = "Org Code (e.g. BIO-CRO-01) *"
+    override val authOrgPlanLabel = "Commercial Plan Tier:"
+    override val authInviteCodeLabel = "Organization Invite Code (e.g. PRECLIN-2026) *"
+    override val authRegisterSubmitBtn = "Create Account & Enter Workspace"
+    override val authRegisterErrFields = "Please complete name, email, username, and organization details"
+    override val authRegisterErrPasswordShort = "Password must be at least 4 characters"
+    override val authRegisterErrInviteBlank = "Please enter a valid organization invite code"
+    override val authRegisterErrDuplicateUser = "Username or email is already registered"
+    override val authLocalAccountBannerFmt = "Commercial Sandbox (%s · %s · %s)"
+    override val orgConsoleTitle = "Organizations & Built-In Roles"
+    override val orgConsoleSub = "Multi-tenant isolation · Invite onboarding · Built-in RBAC matrix"
+    override val navOrgShort = "Org & Roles"
+    override val quickOrgTitle = "Org & Roles"
+    override val quickOrgSub = "Team / RBAC / Invite"
+    override val orgNoOrgTitle = "No Organization Linked Yet"
+    override val orgNoOrgSub = "Create your lab organization (as Owner) or enter an invite code to join an existing team."
+    override val orgCreateNewBtn = "Create Organization"
+    override val orgJoinByInviteBtn = "Join via Invite"
+    override val orgSwitchLabel = "Switch Active Organization:"
+    override val orgActiveBadge = "Active Org"
+    override val orgInviteCodePrefix = "Invite Code: "
+    override val orgCopyInviteCd = "Copy invite code"
+    override val orgInviteCopiedMsgFmt = "Copied invite code: %s"
+    override val orgRotateInviteBtn = "Rotate Code"
+    override val orgRotateInviteDialogTitle = "Rotate Invite Code & Default Role"
+    override val orgRotateDefaultRoleLabel = "Default role assigned to invitees upon join:"
+    override val orgSeatsCountFmt = "%d / %d seats"
+    override val orgMembersTitle = "Members & Role Management"
+    override val orgAddMemberBtn = "Add / Invite Member"
+    override val orgAddMemberTitle = "Add Member & Assign Role"
+    override val orgMemberEmailOrUidLabel = "Member Email or User ID *"
+    override val orgMemberNameLabel = "Member Name *"
+    override val orgMemberRoleLabel = "Built-In Role:"
+    override val orgEditMemberTitleFmt = "Manage Member Role & Status (%s)"
+    override val orgMemberStatusLabelText = "Member Status:"
+    override val orgRemoveMemberBtn = "Remove from Org"
+    override val orgRemoveMemberConfirmFmt = "Remove member %s from the active organization?"
+    override val orgOwnerReadOnlyNotice = "Only Organization Owners can reassign member roles, suspend seats, or rotate invite codes."
+    override val orgBuiltinRolesTitle = "Built-In Role & Permission Matrix (RBAC)"
+    override val orgBuiltinRolesSub = "6 commercial preclinical roles governing studies, clinical capture, e-signatures, and GLP audit access"
+    override val orgCurrentRoleBadgeFmt = "Your Active Role: %s"
+    override val orgNoOrgPromptTitle = "Set Up Your Commercial Organization"
+    override val orgNoOrgPromptSub = "Your account is not linked to an organization yet. Open the Organization Console to create or join one."
+    override val orgOpenConsoleBtn = "Open Org Console"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {

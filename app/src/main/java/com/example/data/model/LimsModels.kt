@@ -3,6 +3,7 @@ package com.example.data.model
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
@@ -133,7 +134,8 @@ enum class AuditCategory(val code: String, val labelZh: String) {
     IN_LIFE("IN_LIFE", "在体采集"),
     CLINPATH("CLINPATH", "临床病理"),
     TEST_ARTICLE("TEST_ARTICLE", "供试品"),
-    E_SIGN("E_SIGN", "电子签名");
+    E_SIGN("E_SIGN", "电子签名"),
+    ORGANIZATION("ORGANIZATION", "组织架构");
 
     companion object {
         fun fromRaw(raw: String): AuditCategory = entries.firstOrNull { it.code == raw } ?: STUDY
@@ -164,11 +166,22 @@ data class LabProfile(
     val department: String = "非临床安全评价中心",
     val eSignSalt: String = "",
     val eSignPasswordHash: String = "",
+    val activeOrgId: String = "",
+    val activeOrgName: String = "",
+    val activeOrgRole: String = OrgRole.ORG_OWNER.code,
+    val accountTier: String = "COMMERCIAL",
+    @get:Exclude val localUsername: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
     val hasESignCredential: Boolean
         get() = eSignSalt.isNotBlank() && eSignPasswordHash.isNotBlank()
+
+    val parsedOrgRole: OrgRole
+        get() = OrgRole.fromRaw(activeOrgRole)
+
+    fun hasOrgPermission(permission: OrgPermission): Boolean =
+        parsedOrgRole.hasPermission(permission)
 
     fun toCreateMap(): Map<String, Any> = buildMap {
         put("userId", userId)
@@ -178,6 +191,10 @@ data class LabProfile(
         put("department", department.take(60).ifBlank { "Preclinical Lab" })
         if (eSignSalt.isNotBlank()) put("eSignSalt", eSignSalt.take(64))
         if (eSignPasswordHash.isNotBlank()) put("eSignPasswordHash", eSignPasswordHash.take(128))
+        if (activeOrgId.isNotBlank()) put("activeOrgId", activeOrgId.take(128))
+        if (activeOrgName.isNotBlank()) put("activeOrgName", activeOrgName.take(80))
+        put("activeOrgRole", parsedOrgRole.code)
+        put("accountTier", accountTier.take(24).ifBlank { "COMMERCIAL" })
         put("createdAt", FieldValue.serverTimestamp())
         put("updatedAt", FieldValue.serverTimestamp())
     }
@@ -430,6 +447,14 @@ data class InLifeRecord(
                     append(", FoodConsumed=").append(String.format(java.util.Locale.US, "%.1f", computedFoodConsumedG)).append("g")
                 } else {
                     append(", FoodRem=").append(foodRemainingG).append("g")
+                }
+                if (bodyTempC > 0.0) {
+                    append(", BodyTemp=").append(bodyTempC).append("°C")
+                }
+                if (obsFinding.isNotBlank() || parsedSeverity != ObsSeverity.NONE) {
+                    if (obsCategory.isNotBlank()) append(", Category=").append(obsCategory)
+                    if (obsFinding.isNotBlank()) append(", Symptom=").append(obsFinding)
+                    append(", Severity=").append(parsedSeverity.code)
                 }
             }
             InLifeRecordType.FEEDING -> {

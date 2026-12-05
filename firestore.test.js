@@ -774,4 +774,127 @@ test("GLP Audit Trail & InLifeRecord pre-ESign amendments for weight, food consu
   );
 });
 
+test("Multi-tenant Organizations, Invites, Built-in Roles & Cross-Tenant Isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = pastDate(5000);
+
+  // 1. Alice atomically creates Organization + Owner Member + Invite Code + User Membership
+  const orgId = "org_bio_001";
+  const inviteCode = "BIO-JOIN01";
+  const batch = aliceDb.batch();
+  batch.set(aliceDb.collection("organizations").doc(orgId), {
+    orgCode: "BIOPHA",
+    name: "BioPharms GLP Center",
+    planTier: "PRO_GLP",
+    ownerUid: ALICE_UID,
+    ownerName: "Dr. Alice Chen",
+    inviteCode,
+    status: "ACTIVE",
+    memberCount: 1,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  batch.set(aliceDb.collection(`organizations/${orgId}/members`).doc(ALICE_UID), {
+    orgId,
+    orgName: "BioPharms GLP Center",
+    userId: ALICE_UID,
+    displayName: "Dr. Alice Chen",
+    email: "alice@biopharms.com",
+    role: "ORG_OWNER",
+    department: "Toxicology",
+    status: "ACTIVE",
+    invitedByUid: ALICE_UID,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  batch.set(aliceDb.collection("orgInvites").doc(inviteCode), {
+    inviteCode,
+    orgId,
+    orgName: "BioPharms GLP Center",
+    orgCode: "BIOPHA",
+    planTier: "PRO_GLP",
+    defaultRole: "RESEARCHER",
+    createdByUid: ALICE_UID,
+    active: true,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  batch.set(aliceDb.collection(`users/${ALICE_UID}/orgMemberships`).doc(orgId), {
+    orgId,
+    orgCode: "BIOPHA",
+    orgName: "BioPharms GLP Center",
+    planTier: "PRO_GLP",
+    role: "ORG_OWNER",
+    status: "ACTIVE",
+    inviteCode,
+    joinedAt: ts,
+    updatedAt: ts,
+  });
+  await assertSucceeds(batch.commit());
+
+  // 2. Non-member Bob cannot list /organizations or read Alice's organization before joining
+  await assertFails(bobDb.collection("organizations").get());
+  await assertFails(bobDb.collection("organizations").doc(orgId).get());
+  await assertFails(bobDb.collection(`organizations/${orgId}/members`).get());
+
+  // 3. Bob looks up exact invite code and cannot escalate himself to ORG_OWNER while joining
+  await assertSucceeds(bobDb.collection("orgInvites").doc(inviteCode).get());
+  await assertFails(bobDb.collection("orgInvites").get());
+
+  await assertFails(
+    bobDb.collection(`organizations/${orgId}/members`).doc(BOB_UID).set({
+      orgId,
+      orgName: "BioPharms GLP Center",
+      userId: BOB_UID,
+      displayName: "Bob",
+      email: "bob@biopharms.com",
+      role: "ORG_OWNER",
+      department: "In-Life",
+      status: "ACTIVE",
+      invitedByUid: ALICE_UID,
+      inviteCode,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // 4. Bob joins cleanly with invite's defaultRole RESEARCHER and increments memberCount
+  const joinBatch = bobDb.batch();
+  joinBatch.set(bobDb.collection(`organizations/${orgId}/members`).doc(BOB_UID), {
+    orgId,
+    orgName: "BioPharms GLP Center",
+    userId: BOB_UID,
+    displayName: "Bob",
+    email: "bob@biopharms.com",
+    role: "RESEARCHER",
+    department: "In-Life",
+    status: "ACTIVE",
+    invitedByUid: ALICE_UID,
+    inviteCode,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  joinBatch.update(bobDb.collection("organizations").doc(orgId), {
+    memberCount: 2,
+    updatedAt: pastDate(100),
+  });
+  await assertSucceeds(joinBatch.commit());
+
+  // 5. Bob (RESEARCHER) cannot promote himself to ORG_OWNER; Alice (ORG_OWNER) can update Bob to QA_AUDITOR
+  await assertFails(
+    bobDb.collection(`organizations/${orgId}/members`).doc(BOB_UID).update({
+      role: "ORG_OWNER",
+      updatedAt: pastDate(50),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection(`organizations/${orgId}/members`).doc(BOB_UID).update({
+      role: "QA_AUDITOR",
+      updatedAt: pastDate(50),
+    })
+  );
+});
+
+
 
